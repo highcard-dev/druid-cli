@@ -334,7 +334,7 @@ func TestProcedureStatefulSetSpecBuildsPersistentWorkload(t *testing.T) {
 
 func TestPersistentStatefulSetRunsEarlierProceduresAsInitContainers(t *testing.T) {
 	root := ref("druid", "druid-minecraft-data")
-	replicas := domain.ReplicaCount(3)
+	replicas := int32(3)
 	command := &domain.CommandInstructionSet{Run: domain.RunModePersistent, Procedures: []*domain.Procedure{
 		{
 			Id:            ptrString("coldstart"),
@@ -359,7 +359,7 @@ func TestPersistentStatefulSetRunsEarlierProceduresAsInitContainers(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if statefulSet.Spec.Replicas == nil || *statefulSet.Spec.Replicas != int32(replicas) {
+	if statefulSet.Spec.Replicas == nil || *statefulSet.Spec.Replicas != replicas {
 		t.Fatalf("replicas = %v, want %d", statefulSet.Spec.Replicas, replicas)
 	}
 	pod := statefulSet.Spec.Template.Spec

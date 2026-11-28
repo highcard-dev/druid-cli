@@ -292,7 +292,7 @@ func persistentStatefulSetSpec(namespace string, root string, commandName string
 	}
 	replicas := int32(1)
 	if mainProcedure.Replicas != nil {
-		replicas = int32(*mainProcedure.Replicas)
+		replicas = *mainProcedure.Replicas
 	}
 	mainEnv := procedureEnv[mainName]
 	if mainEnv == nil {

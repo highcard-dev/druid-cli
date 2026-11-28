@@ -15,13 +15,16 @@ import (
 )
 
 func (b *Backend) RunCommand(command ports.RuntimeCommand) (*int, error) {
-	for _, procedure := range command.Command.Procedures {
-		if procedure.Replicas != nil && *procedure.Replicas != 1 {
-			return nil, domain.NonRetryableCommand(fmt.Errorf("docker runtime supports only replicas: 1 (command %s requests %d)", command.Name, *procedure.Replicas))
-		}
-	}
 	for idx, procedure := range command.Command.Procedures {
 		procedureName := domain.ProcedureName(command.Name, idx, procedure)
+		if procedure.Replicas != nil && *procedure.Replicas != 1 {
+			logger.Log().Warn("Docker will run one replica",
+				zap.String("scroll_id", command.ScrollID),
+				zap.String("command", command.Name),
+				zap.String("procedure", procedureName),
+				zap.Int32("requested_replicas", *procedure.Replicas),
+			)
+		}
 		env := command.ProcedureEnv[procedureName]
 		if env == nil {
 			env = procedure.Env

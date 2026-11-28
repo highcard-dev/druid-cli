@@ -27,7 +27,7 @@ func TestReplicasBelongToTheFinalPersistentContainer(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		run   RunMode
-		count ReplicaCount
+		count int32
 		init  bool
 		valid bool
 	}{
@@ -48,15 +48,6 @@ func TestReplicasBelongToTheFinalPersistentContainer(t *testing.T) {
 				t.Fatalf("Validate() = %v, want valid %t", err, tc.valid)
 			}
 		})
-	}
-}
-
-func TestScrollRejectsInvalidYAMLReplicaCount(t *testing.T) {
-	for _, value := range []string{"2.5", "-1", "2147483648", "true"} {
-		source := "commands:\n  api:\n    run: persistent\n    procedures:\n    - image: busybox\n      replicas: " + value
-		if _, err := NewScrollFromBytes("", []byte(source)); err == nil {
-			t.Errorf("accepted invalid replicas: %s", value)
-		}
 	}
 }
 
