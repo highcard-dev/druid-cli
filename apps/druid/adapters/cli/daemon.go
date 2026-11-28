@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -122,6 +121,15 @@ func runRuntimeDaemon() error {
 	if err := validateRuntimeDaemonAuthConfig(); err != nil {
 		return err
 	}
+	if runtimeSocket == "" {
+		runtimeSocket = utils.DefaultRuntimeSocketPath()
+	}
+	managementListener, err := openManagementSocket(runtimeSocket)
+	if err != nil {
+		return err
+	}
+	defer managementListener.Close()
+
 	kubernetesConfig := runtimekubernetes.Config{
 		Namespace:              k8sNamespace,
 		StorageClass:           k8sStorageClass,
@@ -198,11 +206,24 @@ func runRuntimeDaemon() error {
 		Websocket: websocketHandler,
 	}
 
-	managementApp := fiber.New(fiber.Config{DisableStartupMessage: true, ErrorHandler: runtimehandlers.ErrorHandler})
-	managementApp.Use(runtimehandlers.RequestLogger)
 	workloadAuthenticator, _ := runtime.Backend.(ports.RuntimeWorkloadAuthenticator)
-	managementApp.Use(workloadIdentityMiddleware(workloadAuthenticator, runtimeAllowUnauthenticatedManagement))
-	runtimehandlers.RegisterManagementRoutes(managementApp, handlers)
+	newManagementApp := func(dockerUnix bool) *fiber.App {
+		app := fiber.New(fiber.Config{DisableStartupMessage: true, ErrorHandler: runtimehandlers.ErrorHandler})
+		app.Use(runtimehandlers.RequestLogger)
+		if dockerUnix {
+			// Access to this listener already requires the daemon user's OS permissions.
+			app.Put("/api/v1/scrolls/:id/secrets", scrollHandler.SyncDockerDeploymentSecrets)
+		} else {
+			app.Use(workloadIdentityMiddleware(workloadAuthenticator, runtimeAllowUnauthenticatedManagement))
+		}
+		runtimehandlers.RegisterManagementRoutes(app, handlers)
+		return app
+	}
+	unixApp := newManagementApp(runtime.Backend.Name() == "docker")
+	var tcpApp *fiber.App
+	if runtimeListen != "" {
+		tcpApp = newManagementApp(false)
+	}
 
 	var publicApp *fiber.App
 	if runtimePublicListen != "" {
@@ -218,18 +239,7 @@ func runRuntimeDaemon() error {
 		callbackApp.Use(workloadIdentityMiddleware(workloadAuthenticator, callbackAllowUnsafe))
 		callbackapi.RegisterHandlers(callbackApp, runtimeCallbackHandler{callbacks: callbacks, allowUnauthenticated: callbackAllowUnsafe})
 	}
-	var secretListener net.Listener
-	var secretApp *fiber.App
-	if runtime.Backend.Name() == "docker" {
-		secretListener, err = openSecretSyncSocket(runtime.Store.StateDir())
-		if err != nil {
-			return err
-		}
-		defer secretListener.Close()
-		logger.Log().Info("Starting private Docker secret sync socket", zap.String("path", secretListener.Addr().String()))
-		secretApp = runtimehandlers.NewDockerSecretSyncApp(scrollHandler)
-	}
-	return listenRuntimeHTTP(managementApp, publicApp, callbackApp, callbackListener, runtime.Store.StateDir(), secretApp, secretListener)
+	return listenRuntimeHTTP(unixApp, tcpApp, publicApp, callbackApp, managementListener, callbackListener, runtime.Store.StateDir())
 }
 
 func workerCallbackAllowsUnsafeFallback(authenticator ports.RuntimeWorkloadAuthenticator, allowUnsafeManagement bool) bool {
@@ -327,18 +337,16 @@ func openWorkerCallbackListener(listen string) (net.Listener, error) {
 	return net.Listen("tcp", listen)
 }
 
-func listenRuntimeHTTP(managementApp *fiber.App, publicApp *fiber.App, callbackApp *fiber.App, callbackListener net.Listener, stateDir string, secretApp *fiber.App, secretListener net.Listener) error {
-	errCh := make(chan error, 5)
-	if secretListener != nil {
-		go func() { errCh <- secretApp.Listener(secretListener) }()
-	}
+func listenRuntimeHTTP(unixApp, tcpApp, publicApp, callbackApp *fiber.App, managementListener, callbackListener net.Listener, stateDir string) error {
+	errCh := make(chan error, 4)
 	go func() {
-		errCh <- listenRuntimeDaemon(managementApp, stateDir)
+		logger.Log().Info("Starting runtime daemon", zap.String("socket", managementListener.Addr().String()), zap.String("stateDir", stateDir))
+		errCh <- unixApp.Listener(managementListener)
 	}()
-	if runtimeListen != "" {
+	if tcpApp != nil {
 		go func() {
 			logger.Log().Info("Starting runtime management listener", zap.String("listen", runtimeListen), zap.String("stateDir", stateDir))
-			errCh <- managementApp.Listen(runtimeListen)
+			errCh <- tcpApp.Listen(runtimeListen)
 		}()
 	}
 	if publicApp != nil {
@@ -354,23 +362,6 @@ func listenRuntimeHTTP(managementApp *fiber.App, publicApp *fiber.App, callbackA
 		}()
 	}
 	return <-errCh
-}
-
-func listenRuntimeDaemon(app *fiber.App, stateDir string) error {
-	if runtimeSocket == "" {
-		runtimeSocket = utils.DefaultRuntimeSocketPath()
-	}
-	if err := os.MkdirAll(filepath.Dir(runtimeSocket), 0755); err != nil {
-		return err
-	}
-	_ = os.Remove(runtimeSocket)
-	listener, err := net.Listen("unix", runtimeSocket)
-	if err != nil {
-		return err
-	}
-	defer os.Remove(runtimeSocket)
-	logger.Log().Info("Starting runtime daemon", zap.String("socket", runtimeSocket), zap.String("stateDir", stateDir))
-	return app.Listener(listener)
 }
 
 func buildJWKSURLs(values []string) []string {

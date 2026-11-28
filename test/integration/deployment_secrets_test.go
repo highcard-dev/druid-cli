@@ -19,7 +19,6 @@ import (
 	runtimebackend "github.com/highcard-dev/daemon/internal/runtime"
 	runtimedocker "github.com/highcard-dev/daemon/internal/runtime/docker"
 	runtimekubernetes "github.com/highcard-dev/daemon/internal/runtime/kubernetes"
-	"github.com/highcard-dev/daemon/internal/utils"
 	"github.com/highcard-dev/daemon/test/integration/internal/e2e"
 )
 
@@ -107,6 +106,7 @@ commands:
 	socket := filepath.Join(os.TempDir(), "druid-secret-test-"+id+".sock")
 	t.Cleanup(func() { os.Remove(socket) })
 	e2e.StartDaemon(t, bins, backend, socket, state, daemonArgs, nil)
+	e2e.WaitHTTP(t, "http://"+management+"/api/v1/health")
 	route := "/api/v1/scrolls/" + id
 	t.Cleanup(func() { e2e.UnixJSONRequest(t, socket, http.MethodDelete, route+"?purge_data=true", "") })
 	command := func(name string, want int) string {
@@ -144,7 +144,7 @@ commands:
 		if backend == "kubernetes" {
 			secretHTTP(t, http.MethodPut, "http://"+management+route+"/secrets", operatorToken, data, http.StatusNoContent)
 		} else {
-			e2e.UnixJSONRequest(t, utils.DockerSecretSyncSocketPath(state), http.MethodPut, route+"/secrets", string(data), http.StatusNoContent)
+			e2e.UnixJSONRequest(t, socket, http.MethodPut, route+"/secrets", string(data), http.StatusNoContent)
 		}
 	}
 	apply(1, map[string]string{"API_KEY": "fixture-one", "HIDDEN": "never-injected"})

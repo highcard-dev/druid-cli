@@ -56,11 +56,9 @@ func (h *ScrollHandler) SyncDeploymentSecrets(c *fiber.Ctx, id string) error {
 	return h.syncDeploymentSecrets(c, id, false)
 }
 
-// This app is served exclusively by the owner-only Unix socket.
-func NewDockerSecretSyncApp(h *ScrollHandler) *fiber.App {
-	app := fiber.New(fiber.Config{DisableStartupMessage: true, ErrorHandler: ErrorHandler})
-	app.Put("/api/v1/scrolls/:id/secrets", func(c *fiber.Ctx) error { return h.syncDeploymentSecrets(c, c.Params("id"), true) })
-	return app
+// SyncDockerDeploymentSecrets accepts values over the owner-only management socket.
+func (h *ScrollHandler) SyncDockerDeploymentSecrets(c *fiber.Ctx) error {
+	return h.syncDeploymentSecrets(c, c.Params("id"), true)
 }
 
 func (h *ScrollHandler) syncDeploymentSecrets(c *fiber.Ctx, id string, local bool) error {

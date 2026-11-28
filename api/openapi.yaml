@@ -84,7 +84,7 @@ components:
         source_name: {type: string, description: Canonical Kubernetes Secret name in the deployment namespace.}
         overrides:
           type: object
-          description: Full replacement accepted only on the private Docker secret sync socket.
+          description: Full replacement accepted only on the owner-only Docker management Unix socket.
           additionalProperties: {type: string}
     CreateScrollRequest:
       type: object
