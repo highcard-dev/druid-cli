@@ -11,6 +11,8 @@ import (
 
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
+	"github.com/docker/docker/api/types/network"
+	"github.com/highcard-dev/daemon/internal/core/domain"
 	"github.com/highcard-dev/daemon/internal/utils/logger"
 	"go.uber.org/zap"
 )
@@ -21,7 +23,15 @@ type dockerSelectedProcedureContainer struct {
 	Start bool
 }
 
-func (b *Backend) createOrReuseProcedureContainer(ctx context.Context, root string, commandName string, procedureName string, resourceName string, config *container.Config, hostConfig *container.HostConfig) (dockerSelectedProcedureContainer, error) {
+func (b *Backend) createOrReuseProcedureContainer(ctx context.Context, root string, commandName string, procedureName string, resourceName string, config *container.Config, hostConfig *container.HostConfig, expected []domain.ExpectedPort) (dockerSelectedProcedureContainer, error) {
+	netID, err := b.ensureDeploymentNetwork(ctx, root)
+	if err != nil {
+		return dockerSelectedProcedureContainer{}, err
+	}
+	endpoint := &network.EndpointSettings{}
+	for _, port := range expected {
+		endpoint.Aliases = append(endpoint.Aliases, procedurePortAlias(port.Name))
+	}
 	selector := filters.NewArgs(
 		filters.Arg("label", dockerLabelRole+"="+dockerRoleProcedure),
 		filters.Arg("label", dockerLabelRootHash+"="+rootHash(root)),
@@ -57,6 +67,16 @@ func (b *Backend) createOrReuseProcedureContainer(ctx context.Context, root stri
 		})
 	}
 	if active := activeDockerProcedureAttempt(attempts); active != nil {
+		// A daemon upgrade can encounter a live container created before deployment DNS.
+		current, err := b.client.ContainerInspect(ctx, active.ID)
+		if err != nil {
+			return dockerSelectedProcedureContainer{}, err
+		}
+		if current.NetworkSettings == nil || current.NetworkSettings.Networks[deploymentNetworkName(root)] == nil {
+			if err := b.client.NetworkConnect(ctx, netID, active.ID, endpoint); err != nil {
+				return dockerSelectedProcedureContainer{}, err
+			}
+		}
 		logger.Log().Info("Reusing active Docker procedure container",
 			zap.String("container", active.Name),
 			zap.String("container_id", active.ID),
@@ -90,7 +110,9 @@ func (b *Backend) createOrReuseProcedureContainer(ctx context.Context, root stri
 	name := dockerProcedureAttemptName(ContainerName(root, resourceName), attempt)
 	config = copyContainerConfig(config)
 	config.Labels = dockerProcedureLabels(root, commandName, procedureName, resourceName, attempt, config.Labels)
-	created, err := b.client.ContainerCreate(ctx, config, hostConfig, nil, nil, name)
+	hostConfig.NetworkMode = container.NetworkMode(deploymentNetworkName(root))
+	networking := &network.NetworkingConfig{EndpointsConfig: map[string]*network.EndpointSettings{deploymentNetworkName(root): endpoint}}
+	created, err := b.client.ContainerCreate(ctx, config, hostConfig, networking, nil, name)
 	if err != nil {
 		return dockerSelectedProcedureContainer{}, err
 	}

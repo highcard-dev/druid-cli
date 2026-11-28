@@ -61,3 +61,16 @@ func TestBuildRuntimeProcedureEnvRejectsDuplicateNormalizedPortNames(t *testing.
 		t.Fatal("expected duplicate normalized port names to fail")
 	}
 }
+
+func TestPrivatePortEnvBeforePublicAssignment(t *testing.T) {
+	f := &domain.File{Ports: []domain.Port{{Name: "events", Protocol: "tcp", Port: 4191, Visibility: domain.PrivatePort}}}
+	command := &domain.CommandInstructionSet{Procedures: []*domain.Procedure{{Image: "busybox"}}}
+	values, err := services.BuildRuntimeProcedureEnv(f, "consumer", command, services.RuntimeEnvContext{InternalHosts: map[string]string{"events": "service.games.svc"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := values["consumer.0"]
+	if env["DRUID_PORT_EVENTS_INTERNAL_HOST"] != "service.games.svc" || env["DRUID_PORT_EVENTS"] != "4191" || env["DRUID_IP_WAIT"] != "" || env["DRUID_PORT_EVENTS_HOST"] != "" {
+		t.Fatalf("private-only env: %#v", env)
+	}
+}

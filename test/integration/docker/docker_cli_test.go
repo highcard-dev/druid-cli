@@ -82,6 +82,18 @@ func TestDockerBackendCLIComplexLifecycle(t *testing.T) {
 	if !strings.Contains(deleted, `"status":"deleted"`) {
 		t.Fatalf("delete response = %s, want deleted status", deleted)
 	}
+	privateName := name + "-private"
+	privateDir := filepath.Join(t.TempDir(), "private")
+	e2e.WritePrivateService(t, privateDir, privateName)
+	e2e.CheckPrivateService(t, bins, socket, privateDir, privateName, func(scroll e2e.RuntimeScroll) {
+		containerID := strings.TrimSpace(e2e.Run(t, "docker", "ps", "-q", "--filter", "label=druid.runtime-id="+scroll.ID, "--filter", "label=druid.command=serve"))
+		if containerID == "" {
+			t.Fatal("private producer missing")
+		}
+		if bindings := strings.TrimSpace(e2e.Run(t, "docker", "port", containerID)); bindings != "" {
+			t.Fatalf("private producer has host bindings: %s", bindings)
+		}
+	})
 }
 
 func TestDockerBackendVolumeStorageWorkerLifecycleBackupRestore(t *testing.T) {

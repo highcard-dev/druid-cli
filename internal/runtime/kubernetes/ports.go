@@ -91,6 +91,14 @@ func (b *Backend) ExpectedPorts(root string, commands map[string]*domain.Command
 	return statuses, nil
 }
 
+func (b *Backend) ResolveProcedureDNSName(root, portName string) (string, error) {
+	namespace, _, err := parseRef(root)
+	if err != nil {
+		return "", err
+	}
+	return portServiceName(root, portName) + "." + namespace + ".svc", nil
+}
+
 func (b *Backend) RoutingTargets(root string, commands map[string]*domain.CommandInstructionSet, ports []domain.Port) ([]domain.RuntimeRoutingTarget, error) {
 	namespace, pvc, err := parseRef(root)
 	if err != nil {

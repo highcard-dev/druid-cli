@@ -44,13 +44,23 @@ func (s *RuntimeSession) runCommand(cmd string, extraEnv ...map[string]map[strin
 		s.setCommandProcedureStatus(cmd, command, domain.ScrollLockStatusError, nil)
 		return err
 	}
+	internalHosts := make(map[string]string, len(runtimePorts))
+	for _, port := range runtimePorts {
+		host, err := s.runtimeBackend.ResolveProcedureDNSName(root, port.Name)
+		if err != nil {
+			s.setCommandProcedureStatus(cmd, command, domain.ScrollLockStatusError, nil)
+			return err
+		}
+		internalHosts[port.Name] = host
+	}
 	runtimeFile := *file
 	runtimeFile.Ports = runtimePorts
 	procedureEnv, err := coreservices.BuildRuntimeProcedureEnv(&runtimeFile, cmd, command, coreservices.RuntimeEnvContext{
-		ScrollID:   scrollID,
-		ScrollName: scrollName,
-		Backend:    s.runtimeBackend.Name(),
-		Routing:    routing,
+		ScrollID:      scrollID,
+		ScrollName:    scrollName,
+		Backend:       s.runtimeBackend.Name(),
+		InternalHosts: internalHosts,
+		Routing:       routing,
 	})
 	if err != nil {
 		s.setCommandProcedureStatus(cmd, command, domain.ScrollLockStatusError, nil)

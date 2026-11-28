@@ -47,6 +47,10 @@ func (b *Backend) ExpectedPorts(root string, commands map[string]*domain.Command
 	return statuses, nil
 }
 
+func (b *Backend) ResolveProcedureDNSName(root, portName string) (string, error) {
+	return procedurePortAlias(portName), nil
+}
+
 func (b *Backend) RoutingTargets(root string, commands map[string]*domain.CommandInstructionSet, ports []domain.Port) ([]domain.RuntimeRoutingTarget, error) {
 	portsByName := portsByName(ports)
 	targets := []domain.RuntimeRoutingTarget{}

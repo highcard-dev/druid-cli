@@ -197,6 +197,18 @@ func TestKubernetesBackendCLIComplexLifecycle(t *testing.T) {
 		t.Fatalf("delete response = %s, want deleted status", deleted)
 	}
 	waitKubernetesResourcesGone(t, namespace, pvc, "service")
+	privateName := name + "-private"
+	privateDir := filepath.Join(t.TempDir(), "private")
+	e2e.WritePrivateService(t, privateDir, privateName)
+	privateRef := fmt.Sprintf("/druid-e2e/%s:v1", privateName)
+	e2e.RunEnv(t, []string{"DRUID_REGISTRY_PLAIN_HTTP=true", "HOME=" + bins.Home}, bins.Druid, "push", fmt.Sprintf("127.0.0.1:%d%s", registryPort, privateRef), privateDir)
+	e2e.CheckPrivateService(t, bins, socket, fmt.Sprintf("%s:%d%s", containerHost, registryPort, privateRef), privateName, func(scroll e2e.RuntimeScroll) {
+		selector := "druid.gg/scroll-id=" + strings.TrimPrefix(scroll.Root, "k8s://"+namespace+"/")
+		types := strings.TrimSpace(e2e.Run(t, "kubectl", "-n", namespace, "get", "service", "-l", selector, "-o", "jsonpath={.items[*].spec.type}"))
+		if types != "ClusterIP" {
+			t.Fatalf("private service types = %s", types)
+		}
+	})
 }
 
 func requestServiceFromRuntimePod(t *testing.T, namespace string, pvc string, procedure string, service string, port int) {

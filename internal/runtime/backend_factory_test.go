@@ -146,6 +146,10 @@ func (f fakeBackend) ExpectedPorts(root string, commands map[string]*domain.Comm
 	return nil, nil
 }
 
+func (f fakeBackend) ResolveProcedureDNSName(root, portName string) (string, error) {
+	return portName + ".internal", nil
+}
+
 func (f fakeBackend) RoutingTargets(root string, commands map[string]*domain.CommandInstructionSet, ports []domain.Port) ([]domain.RuntimeRoutingTarget, error) {
 	return nil, nil
 }

@@ -1,10 +1,23 @@
 package services
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/highcard-dev/daemon/internal/core/domain"
 )
+
+var ErrPrivatePortPublication = errors.New("cannot publish a private port")
+
+func privatePortNames(ports []domain.Port) map[string]bool {
+	private := map[string]bool{}
+	for _, port := range ports {
+		if port.Visibility == domain.PrivatePort {
+			private[port.Name] = true
+		}
+	}
+	return private
+}
 
 func resolveRuntimePorts(ports []domain.Port, routing []domain.RuntimeRouteAssignment, requireAssignments bool) ([]domain.Port, error) {
 	resolved := append([]domain.Port(nil), ports...)

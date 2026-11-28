@@ -135,6 +135,10 @@ components:
           enum: [http, https, tcp, udp]
         description:
           type: string
+        visibility:
+          type: string
+          enum: [public, private]
+          x-enum-varnames: [PortVisibilityPublic, PortVisibilityPrivate]
 
     RegistryCredential:
       type: object

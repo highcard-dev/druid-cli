@@ -37,6 +37,7 @@ type RuntimeBackendInterface interface {
 	RunCommand(command RuntimeCommand) (*int, error)
 	CreateUIPackageUpload(ctx context.Context, action RuntimeUIPackageUploadAction) (RuntimeUIPackageUpload, error)
 	ExpectedPorts(root string, commands map[string]*domain.CommandInstructionSet, ports []domain.Port) ([]domain.RuntimePortStatus, error)
+	ResolveProcedureDNSName(root, portName string) (string, error)
 	RoutingTargets(root string, commands map[string]*domain.CommandInstructionSet, ports []domain.Port) ([]domain.RuntimeRoutingTarget, error)
 	StopCommand(root string, command string) error
 	StopRuntime(root string) error
