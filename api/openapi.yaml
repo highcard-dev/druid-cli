@@ -245,7 +245,7 @@ components:
         with_build:
           type: boolean
           default: false
-          description: Run the scope's declared buildcommand as a dependency before uploading its declared WASM/OpenUI pair.
+          description: Run the scope's declared buildcommand as a dependency before uploading its declared self-contained WASM artifact.
 
     RuntimeUIPackage:
       type: object
@@ -253,16 +253,10 @@ components:
         - url
         - path
         - updated_at
-        - openui_url
-        - openui_path
       properties:
         url:
           type: string
         path:
-          type: string
-        openui_url:
-          type: string
-        openui_path:
           type: string
         updated_at:
           type: string

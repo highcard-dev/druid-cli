@@ -257,8 +257,8 @@ desc: Tools fixture
 version: 0.1.0
 app_version: "1.0"
 ui:
-  private: {wasm: private/dist/app.wasm, openui: private/view.openui}
-  public: {wasm: public/dist/app.wasm, openui: public/view.openui}
+  private: {wasm: private/dist/app.wasm}
+  public: {wasm: public/dist/app.wasm}
 commands:
   agent:
     run: persistent

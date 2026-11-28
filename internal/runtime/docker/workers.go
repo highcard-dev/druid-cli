@@ -16,7 +16,7 @@ import (
 	"github.com/highcard-dev/daemon/internal/core/ports"
 )
 
-func (b *Backend) BackupRuntime(ctx context.Context, root string, artifact string, registryCredentials []domain.RegistryCredential, preserveReleaseManifest bool) error {
+func (b *Backend) BackupRuntime(ctx context.Context, root string, artifact string, registryCredentials []domain.RegistryCredential) error {
 	if artifact == "" {
 		return fmt.Errorf("backup artifact is required")
 	}
@@ -24,9 +24,7 @@ func (b *Backend) BackupRuntime(ctx context.Context, root string, artifact strin
 		"worker", "push",
 		"--artifact", artifact,
 		"--root", "/scroll",
-	}
-	if preserveReleaseManifest {
-		command = append(command, "--preserve-release-manifest")
+		"--preserve-release-manifest",
 	}
 	return b.runWorkerRootCommand(ctx, root, command, registryCredentials)
 }

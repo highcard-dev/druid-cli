@@ -2,7 +2,6 @@ package runtime
 
 import (
 	"context"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -138,10 +137,6 @@ func (f fakeBackend) RunCommand(command ports.RuntimeCommand) (*int, error) {
 	return nil, nil
 }
 
-func (f fakeBackend) CreateUIPackageUpload(ctx context.Context, action ports.RuntimeUIPackageUploadAction) (ports.RuntimeUIPackageUpload, error) {
-	return ports.RuntimeUIPackageUpload{}, nil
-}
-
 func (f fakeBackend) ExpectedPorts(root string, commands map[string]*domain.CommandInstructionSet, ports []domain.Port) ([]domain.RuntimePortStatus, error) {
 	return nil, nil
 }
@@ -162,7 +157,7 @@ func (f fakeBackend) DeleteRuntime(root string, purgeData bool) error {
 	return nil
 }
 
-func (f fakeBackend) BackupRuntime(ctx context.Context, root string, artifact string, registryCredentials []domain.RegistryCredential, preserveReleaseManifest bool) error {
+func (f fakeBackend) BackupRuntime(ctx context.Context, root string, artifact string, registryCredentials []domain.RegistryCredential) error {
 	return nil
 }
 
@@ -170,14 +165,6 @@ func (f fakeBackend) SpawnPullWorker(ctx context.Context, action ports.RuntimeWo
 	done := make(chan error, 1)
 	done <- nil
 	return done, nil
-}
-
-func (f fakeBackend) OpenConsole(context.Context, string, string) (io.ReadWriteCloser, error) {
-	return nil, nil
-}
-
-func (f fakeBackend) Signal(commandName string, target string, signal string, root string) error {
-	return nil
 }
 
 type fakeStore struct {

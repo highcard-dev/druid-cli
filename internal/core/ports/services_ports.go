@@ -2,7 +2,6 @@ package ports
 
 import (
 	"context"
-	"io"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -35,16 +34,14 @@ type RuntimeBackendInterface interface {
 	Name() string
 	RootRef(id string, namespace string) string
 	RunCommand(command RuntimeCommand) (*int, error)
-	CreateUIPackageUpload(ctx context.Context, action RuntimeUIPackageUploadAction) (RuntimeUIPackageUpload, error)
 	ExpectedPorts(root string, commands map[string]*domain.CommandInstructionSet, ports []domain.Port) ([]domain.RuntimePortStatus, error)
 	RoutingTargets(root string, commands map[string]*domain.CommandInstructionSet, ports []domain.Port) ([]domain.RuntimeRoutingTarget, error)
 	StopCommand(root string, command string) error
 	StopRuntime(root string) error
 	DeleteRuntime(root string, purgeData bool) error
-	BackupRuntime(ctx context.Context, root string, artifact string, registryCredentials []domain.RegistryCredential, preserveReleaseManifest bool) error
+	// BackupRuntime includes the installed release manifest in the backup.
+	BackupRuntime(ctx context.Context, root string, artifact string, registryCredentials []domain.RegistryCredential) error
 	SpawnPullWorker(ctx context.Context, action RuntimeWorkerAction) (<-chan error, error)
-	OpenConsole(ctx context.Context, root string, procedure string) (io.ReadWriteCloser, error)
-	Signal(commandName string, target string, signal string, root string) error
 }
 
 // RuntimeBackendFactory creates a backend with its required status observer.
@@ -134,9 +131,14 @@ func (f ProcedureStatusObserverFunc) ObserveProcedureStatus(update ProcedureStat
 	f(update)
 }
 
+// UIPackageStorage prepares uploads independently of workload execution.
+type UIPackageStorage interface {
+	CreateUIPackageUpload(ctx context.Context, action RuntimeUIPackageUploadAction) (RuntimeUIPackageUpload, error)
+}
+
 type RuntimeUIPackageUploadAction struct {
 	RuntimeID string
-	RootRef   string
+	Namespace string
 	Scope     domain.RuntimeUIPackageScope
 	RequestID string
 }
@@ -144,9 +146,8 @@ type RuntimeUIPackageUploadAction struct {
 // RuntimeUIPackageUpload exposes a short-lived upload URL and the immutable
 // public URL of the unique object it writes.
 type RuntimeUIPackageUpload struct {
-	UploadURL         string
-	DocumentUploadURL string
-	URL               string
+	UploadURL string
+	URL       string
 }
 
 type RuntimeMaterialization struct {
