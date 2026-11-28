@@ -156,6 +156,11 @@ func TestKubernetesBackendCLIComplexLifecycle(t *testing.T) {
 	originalManifest := readPVCFile(t, namespace, pvc, "manifest.json")
 	backupArtifact := strings.TrimSuffix(runtimeArtifact, ":v1") + "-backup:v1"
 	e2e.UnixJSONRequest(t, socket, http.MethodPost, "/api/v1/scrolls/"+created.ID+"/backup", fmt.Sprintf(`{"artifact":%q}`, backupArtifact))
+	// The accepted release makes the previously published HTTP listener private.
+	v2Manifest := strings.Replace(string(fixtureYAML), "  - name: http\n    protocol: http", "  - name: http\n    visibility: private\n    protocol: http", 1)
+	if err := os.WriteFile(filepath.Join(fixture.Dir, "scroll.yaml"), []byte(v2Manifest), 0644); err != nil {
+		t.Fatal(err)
+	}
 	writeFixtureData("version.txt", "v2")
 	writeFixtureData("finite.txt", "upstream replacement must not win")
 	e2e.RunEnv(t, []string{"DRUID_REGISTRY_PLAIN_HTTP=true"}, bins.Druid, "push", pushArtifact, fixture.Dir)
@@ -166,7 +171,24 @@ func TestKubernetesBackendCLIComplexLifecycle(t *testing.T) {
 	acceptedArtifact := strings.TrimSuffix(runtimeArtifact, ":v1") + "@" + acceptedDigest
 	updatePath := "/api/v1/scrolls/" + created.ID + "/update"
 	acceptedBody := fmt.Sprintf(`{"artifact":%q,"expected_installed_digest":%q}`, acceptedArtifact, originalRelease["digest"])
-	e2e.UnixJSONRequest(t, socket, http.MethodPost, updatePath, acceptedBody)
+	var updated struct {
+		Routing []struct {
+			PortName string `json:"port_name"`
+		} `json:"routing"`
+	}
+	if err := json.Unmarshal([]byte(e2e.UnixJSONRequest(t, socket, http.MethodPost, updatePath, acceptedBody)), &updated); err != nil {
+		t.Fatal(err)
+	}
+	for _, assignment := range updated.Routing {
+		if assignment.PortName == "http" {
+			t.Fatal("updated private port retained its public assignment")
+		}
+	}
+	for _, candidate := range e2e.RunClientJSON[[]e2e.RuntimeRoutingTarget](t, bins, socket, "routing", "targets", created.ID) {
+		if candidate.PortName == "http" || candidate.PortName == "health" {
+			t.Fatalf("private target still published: %s", candidate.PortName)
+		}
+	}
 	// A concurrent restore/update invalidates an earlier acceptance. The
 	// precondition is checked against the actual PVC before any mutation.
 	e2e.UnixJSONRequest(t, socket, http.MethodPost, updatePath, acceptedBody, http.StatusConflict)
