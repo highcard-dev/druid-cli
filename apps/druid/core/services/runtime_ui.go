@@ -39,7 +39,9 @@ func (s *RuntimeSupervisor) PublishUIPackage(id string, scope string, withBuild 
 	if withBuild && declaration.BuildCommand == "" {
 		return nil, toolError(400, "UI scope has no buildcommand")
 	}
-	return s.publishUIPackages(id, map[domain.RuntimeUIPackageScope]*domain.UIPackageDeclaration{domain.RuntimeUIPackageScope(scope): declaration}, withBuild)
+	// HTTP route parameters may reuse request memory. The session retains this map key.
+	packageScope := domain.RuntimeUIPackageScope(strings.Clone(scope))
+	return s.publishUIPackages(id, map[domain.RuntimeUIPackageScope]*domain.UIPackageDeclaration{packageScope: declaration}, withBuild)
 }
 
 // All declared artifacts share one container; references change only after all uploads succeed.
