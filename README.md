@@ -118,6 +118,22 @@ unchanged. Kubernetes retains Pod-bound authentication and per-tool permissions.
 
 Kubernetes runtime support is available with `druid daemon --runtime kubernetes` for in-cluster daemons or out-of-cluster daemons using kubeconfig. It stores daemon scroll state in ConfigMaps, materializes OCI artifacts through `druid worker pull` Jobs, and uses kubelet pod stats for procedure-level traffic checks. See `docs/kubernetes_runtime.md` for kubeconfig, RBAC, and PVC setup.
 
+### Deployment secrets
+
+Declare the environment names your deployed Scroll consumes in `scroll.yaml`. Descriptions and literal defaults are public artifact metadata.
+
+```yaml
+secrets:
+  - name: DATABASE_PASSWORD
+    description: Password for the deployment's database user
+  - name: LOG_LEVEL
+    default: info
+```
+
+Every container procedure from the installed Scroll receives these names. Adding or replacing a command through the API gives that command an ordinary environment without deployment secrets. A deployment override takes precedence over its default, including an explicitly empty string. A required key without a value blocks new launches and appears by name in the error. Restart the deployment to apply a rotation to serving processes.
+
+The platform operator synchronizes `PUT /api/v1/scrolls/{id}/secrets` before starting the deployment. Kubernetes accepts a verified operator identity and receives the source Secret name, the controlling ScrollDeployment UID and the override generation. Docker accepts the full override map only on its owner-only Unix socket, normally `<state-dir>/private/secret-sync.sock`. The daemon logs the socket path at startup, including the short path selected for long state directories. Docker keeps its mode-0600 snapshot outside workload roots. Host administrators can read a container's environment with Docker's inspection API.
+
 ## Documentation
 
 Read more at https://docs.druid.gg/cli
