@@ -53,14 +53,15 @@ type RuntimeState struct {
 }
 
 type RuntimeRoutingTarget struct {
-	Name        string            `json:"name"`
-	Procedure   string            `json:"procedure"`
-	PortName    string            `json:"port_name"`
-	Port        int               `json:"port"`
-	Protocol    string            `json:"protocol"`
-	Namespace   string            `json:"namespace,omitempty"`
-	ServiceName string            `json:"service_name"`
-	Selector    map[string]string `json:"selector,omitempty"`
+	ReadinessGated bool              `json:"readiness_gated,omitempty"`
+	Name           string            `json:"name"`
+	Procedure      string            `json:"procedure"`
+	PortName       string            `json:"port_name"`
+	Port           int               `json:"port"`
+	Protocol       string            `json:"protocol"`
+	Namespace      string            `json:"namespace,omitempty"`
+	ServiceName    string            `json:"service_name"`
+	Selector       map[string]string `json:"selector,omitempty"`
 }
 
 type RuntimeRouteAssignment struct {

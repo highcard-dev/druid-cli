@@ -14,6 +14,7 @@ import (
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/go-connections/nat"
 	"github.com/highcard-dev/daemon/internal/core/domain"
+	"github.com/highcard-dev/daemon/internal/readiness"
 )
 
 func (b *Backend) ExpectedPorts(root string, commands map[string]*domain.CommandInstructionSet, ports []domain.Port) ([]domain.RuntimePortStatus, error) {
@@ -54,6 +55,7 @@ func (b *Backend) ResolveProcedureDNSName(root, portName string) (string, error)
 func (b *Backend) RoutingTargets(root string, commands map[string]*domain.CommandInstructionSet, ports []domain.Port) ([]domain.RuntimeRoutingTarget, error) {
 	portsByName := portsByName(ports)
 	targets := []domain.RuntimeRoutingTarget{}
+	gated := domain.ReadinessPorts(commands)
 	seen := map[string]struct{}{}
 	commandNames := make([]string, 0, len(commands))
 	for commandName := range commands {
@@ -70,20 +72,24 @@ func (b *Backend) RoutingTargets(root string, commands map[string]*domain.Comman
 				continue
 			}
 			procedureName := domain.ProcedureName(commandName, idx, procedure)
-			serviceName := ContainerName(root, procedureResourceName(commandName, idx))
 			for _, expectedPort := range procedure.ExpectedPorts {
 				if _, ok := seen[expectedPort.Name]; ok {
 					continue
 				}
 				port := portsByName[expectedPort.Name]
+				serviceName := ContainerName(root, procedureResourceName(commandName, idx))
+				if gated[expectedPort.Name] {
+					serviceName = procedurePortAlias(expectedPort.Name)
+				}
 				seen[expectedPort.Name] = struct{}{}
 				targets = append(targets, domain.RuntimeRoutingTarget{
-					Name:        expectedPort.Name,
-					Procedure:   procedureName,
-					PortName:    expectedPort.Name,
-					Port:        port.Port,
-					Protocol:    normalizeProtocol(port.Protocol),
-					ServiceName: serviceName,
+					ReadinessGated: gated[expectedPort.Name],
+					Name:           expectedPort.Name,
+					Procedure:      procedureName,
+					PortName:       expectedPort.Name,
+					Port:           port.Port,
+					Protocol:       normalizeProtocol(port.Protocol),
+					ServiceName:    serviceName,
 				})
 			}
 		}
@@ -186,6 +192,12 @@ func (t containerTraffic) rxDelta(window time.Duration, now time.Time) uint64 {
 func (b *Backend) expectedPortsForProcedure(root string, resourceName string, procedureName string, procedure *domain.Procedure, ports map[string]domain.Port) ([]domain.RuntimePortStatus, error) {
 	statuses := make([]domain.RuntimePortStatus, 0, len(procedure.ExpectedPorts))
 	containerName := ContainerName(root, resourceName)
+	var health *domain.PortReadiness
+	now := time.Now().UTC()
+	if procedure.Readiness != nil {
+		containerName = gateName(root, resourceName)
+		health = &domain.PortReadiness{State: "unknown", Desired: 1, Reason: "ObservationUnavailable", ObservedAt: now}
+	}
 	ctx := context.Background()
 	inspected, err := b.client.ContainerInspect(ctx, containerName)
 	containerFound := err == nil
@@ -194,7 +206,16 @@ func (b *Backend) expectedPortsForProcedure(root string, resourceName string, pr
 	}
 
 	var traffic *containerTraffic
-	if containerFound {
+	if health != nil {
+		if !containerFound {
+			health.State = "notReady"
+			health.Reason = "NoCandidate"
+		} else if observed, err := b.gateControl(ctx, inspected.ID, readiness.Request{}); err == nil {
+			health = &observed.Health
+			sample := globalTrafficStore.record(inspected.ID+"/"+observed.Epoch, observed.RX, observed.TX, now)
+			traffic = &sample
+		}
+	} else if containerFound {
 		if sample, err := b.containerTraffic(ctx, inspected.ID); err == nil {
 			traffic = sample
 		}
@@ -210,7 +231,11 @@ func (b *Backend) expectedPortsForProcedure(root string, resourceName string, pr
 			KeepAliveTraffic: expectedPort.KeepAliveTraffic,
 			Source:           "docker-container-stats",
 		}
-		if containerFound {
+		if health != nil {
+			status.Readiness = health
+			status.Source = "docker-readiness-frontend"
+		}
+		if containerFound && inspected.NetworkSettings != nil {
 			status.Bound, status.HostIP, status.HostPort = dockerPortBinding(inspected.NetworkSettings.Ports, port)
 		}
 		if traffic != nil {

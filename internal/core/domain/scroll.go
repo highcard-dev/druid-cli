@@ -89,6 +89,7 @@ const (
 )
 
 type Procedure struct {
+	Readiness       *ReadinessProbe         `yaml:"readiness,omitempty" json:"readiness,omitempty" jsonschema:"Optional application readiness check on the final serving container."`
 	RuntimeIdentity *RuntimeCommandIdentity `yaml:"-" json:"-"`
 	Type            ProcedureType           `yaml:"type,omitempty" json:"type,omitempty" jsonschema:"Procedure kind; omitted means container."`
 	Id              *string                 `yaml:"id,omitempty" json:"id,omitempty" jsonschema:"Optional unique procedure identifier, not name. Omission uses command.index."`
@@ -158,22 +159,23 @@ type TrafficThreshold struct {
 }
 
 type RuntimePortStatus struct {
-	Name             string     `json:"name"`
-	Procedure        string     `json:"procedure"`
-	Port             int        `json:"port"`
-	Protocol         string     `json:"protocol"`
-	Bound            bool       `json:"bound"`
-	HostIP           string     `json:"host_ip,omitempty"`
-	HostPort         int        `json:"host_port,omitempty"`
-	Traffic          bool       `json:"traffic"`
-	TrafficBytes     *uint64    `json:"traffic_bytes,omitempty"`
-	RXBytes          *uint64    `json:"rx_bytes,omitempty"`
-	TXBytes          *uint64    `json:"tx_bytes,omitempty"`
-	KeepAliveTraffic string     `json:"keepAliveTraffic,omitempty"`
-	TrafficWindow    string     `json:"traffic_window,omitempty"`
-	TrafficOK        *bool      `json:"traffic_ok,omitempty"`
-	LastActivityAt   *time.Time `json:"last_activity_at,omitempty"`
-	Source           string     `json:"source"`
+	Readiness        *PortReadiness `json:"readiness,omitempty"`
+	Name             string         `json:"name"`
+	Procedure        string         `json:"procedure"`
+	Port             int            `json:"port"`
+	Protocol         string         `json:"protocol"`
+	Bound            bool           `json:"bound"`
+	HostIP           string         `json:"host_ip,omitempty"`
+	HostPort         int            `json:"host_port,omitempty"`
+	Traffic          bool           `json:"traffic"`
+	TrafficBytes     *uint64        `json:"traffic_bytes,omitempty"`
+	RXBytes          *uint64        `json:"rx_bytes,omitempty"`
+	TXBytes          *uint64        `json:"tx_bytes,omitempty"`
+	KeepAliveTraffic string         `json:"keepAliveTraffic,omitempty"`
+	TrafficWindow    string         `json:"traffic_window,omitempty"`
+	TrafficOK        *bool          `json:"traffic_ok,omitempty"`
+	LastActivityAt   *time.Time     `json:"last_activity_at,omitempty"`
+	Source           string         `json:"source"`
 }
 
 var trafficThresholdPattern = regexp.MustCompile(`(?i)^([0-9]+)(b|kb|mb|gb)/(.+)$`)
@@ -348,9 +350,17 @@ func (sc *Scroll) Validate(strict bool) error {
 		if len(cis.Procedures) == 0 {
 			return fmt.Errorf("command procedures are required")
 		}
-		for _, p := range cis.Procedures {
+		for index, p := range cis.Procedures {
 			if p == nil {
 				return fmt.Errorf("procedure is required")
+			}
+			if p.Readiness != nil {
+				if cis.Run != RunModePersistent || index != len(cis.Procedures)-1 || p.IsSignal() {
+					return fmt.Errorf("readiness requires the final serving container of a persistent command")
+				}
+				if _, err := p.Readiness.Resolve(p, sc.Ports); err != nil {
+					return fmt.Errorf("command %s: %w", cmd, err)
+				}
 			}
 			if p.Mode != "" {
 				return fmt.Errorf("procedure field mode is unsupported; use type: container or type: signal")

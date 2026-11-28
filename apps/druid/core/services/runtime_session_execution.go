@@ -79,6 +79,7 @@ func (s *RuntimeSession) runCommand(cmd string, extraEnv ...map[string]map[strin
 		}
 	}
 	exitCode, err := s.runtimeBackend.RunCommand(ports.RuntimeCommand{
+		ReadinessPorts: domain.ReadinessPorts(file.Commands),
 		WorkloadAPIURL: s.workloadAPIURL,
 		Name:           cmd,
 		ScrollID:       scrollID,

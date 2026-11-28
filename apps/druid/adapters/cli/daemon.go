@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"os"
@@ -148,6 +149,11 @@ func runRuntimeDaemon() error {
 	supervisor, err := appservices.NewRuntimeSupervisor(runtime.Store, manager, runtime, runtimeWorkloadAPIURL)
 	if err != nil {
 		return err
+	}
+	if backend, ok := runtime.Backend.(*runtimedocker.Backend); ok {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		go backend.WatchReadiness(ctx)
 	}
 	callbacks := appservices.NewWorkerCallbackManager()
 	supervisor.SetWorkerTimeout(runtimeWorkerTimeout)

@@ -34,6 +34,7 @@ func TestKubernetesBackendCLIComplexLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	fixtureYAML = []byte(strings.Replace(string(fixtureYAML), "        expectedPorts:", "        readiness: {kind: http, port: http, path: /env.txt, periodSeconds: 1, timeoutSeconds: 1, failureThreshold: 1}\n        expectedPorts:", 1))
 	fixtureYAML = append(fixtureYAML, []byte("\nchunks:\n  - name: finite\n    path: finite.txt\n    skip_update: true\n  - name: version\n    path: version.txt\n")...)
 	if err := os.WriteFile(filepath.Join(fixture.Dir, "scroll.yaml"), fixtureYAML, 0644); err != nil {
 		t.Fatal(err)
@@ -111,6 +112,43 @@ func TestKubernetesBackendCLIComplexLifecycle(t *testing.T) {
 		t.Fatalf("USER_ENV = %q, want fixture", env["USER_ENV"])
 	}
 
+	// A Pod port-forward bypasses Service readiness. Check real Service traffic
+	// from inside the cluster while the same physical Pod continues to serve.
+	pod := strings.TrimSpace(e2e.Run(t, "kubectl", "get", "pod", "-n", namespace, "-l", "druid.gg/procedure="+fixture.ServeProc, "-o", "jsonpath={.items[0].metadata.name}"))
+	serviceURL := fmt.Sprintf("http://%s:%d/index.txt", target.ServiceName, fixture.Port)
+	for _, ready := range []bool{false, true} {
+		from, to := "/site/env.txt", "/site/readiness-paused"
+		if ready {
+			from, to = to, from
+		}
+		e2e.Run(t, "kubectl", "exec", "-n", namespace, pod, "--", "mv", from, to)
+		e2e.Run(t, "kubectl", "wait", "-n", namespace, "pod/"+pod, fmt.Sprintf("--for=condition=Ready=%t", ready), "--timeout=40s")
+		deadline := time.Now().Add(25 * time.Second)
+		for {
+			_, err := kubectlOutput("exec", "-n", namespace, pod, "--", "wget", "-T", "1", "-qO-", serviceURL)
+			if (err == nil) == ready {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("Kubernetes Service failed to converge to ready=%v", ready)
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		wantState := "notReady"
+		if ready {
+			wantState = "ready"
+		}
+		for {
+			report := e2e.UnixJSONRequest(t, socket, "GET", "/api/v1/scrolls/"+created.ID+"/ports", "")
+			if strings.Contains(report, `"state":"`+wantState+`"`) {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("readiness missing: %s", report)
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+	}
 	e2e.UnixJSONRequest(t, socket, http.MethodPost, "/api/v1/scrolls/"+created.ID+"/commands/record?sync=true", "")
 
 	_ = e2e.RunClientJSON[[]e2e.RuntimePortStatus](t, bins, socket, "ports", created.ID)

@@ -56,6 +56,9 @@ func (b *Backend) ExpectedPorts(root string, commands map[string]*domain.Command
 				serviceReady, hostPort := b.serviceReady(context.Background(), namespace, portServiceName(root, expectedPort.Name))
 				status.Bound = serviceReady
 				status.HostPort = hostPort
+				if procedure.Readiness != nil {
+					status.Readiness = b.observePortReadiness(context.Background(), namespace, root, commandName, expectedPort.Name, idx, now)
+				}
 				if trafficErr != nil {
 					status.Source = "kubernetes-pod-stats-unavailable"
 					statuses = append(statuses, status)
@@ -106,6 +109,7 @@ func (b *Backend) RoutingTargets(root string, commands map[string]*domain.Comman
 	}
 	portsByName := portsByName(ports)
 	targets := []domain.RuntimeRoutingTarget{}
+	gated := domain.ReadinessPorts(commands)
 	seen := map[string]struct{}{}
 	commandNames := make([]string, 0, len(commands))
 	for commandName := range commands {
@@ -129,14 +133,15 @@ func (b *Backend) RoutingTargets(root string, commands map[string]*domain.Comman
 				port := portsByName[expectedPort.Name]
 				seen[expectedPort.Name] = struct{}{}
 				targets = append(targets, domain.RuntimeRoutingTarget{
-					Name:        expectedPort.Name,
-					Procedure:   procedureName,
-					PortName:    expectedPort.Name,
-					Port:        port.Port,
-					Protocol:    normalizeProtocol(port.Protocol),
-					Namespace:   namespace,
-					ServiceName: portServiceName(root, expectedPort.Name),
-					Selector:    portServiceSelector(pvc, expectedPort.Name),
+					ReadinessGated: gated[expectedPort.Name],
+					Name:           expectedPort.Name,
+					Procedure:      procedureName,
+					PortName:       expectedPort.Name,
+					Port:           port.Port,
+					Protocol:       normalizeProtocol(port.Protocol),
+					Namespace:      namespace,
+					ServiceName:    portServiceName(root, expectedPort.Name),
+					Selector:       portServiceSelector(pvc, expectedPort.Name),
 				})
 			}
 		}
@@ -160,14 +165,10 @@ func (b *Backend) RoutingTargets(root string, commands map[string]*domain.Comman
 }
 
 func (b *Backend) ensureExpectedServices(ctx context.Context, root string, commandName string, procedureName string, procedure *domain.Procedure, ports []domain.Port) error {
-	return b.ensureExpectedServicesWithOptions(ctx, root, commandName, procedureName, procedure, ports, false)
+	return b.ensureExpectedServicesWithOptions(ctx, root, commandName, procedureName, procedure, ports, false, servicePhase{})
 }
 
-func (b *Backend) ensurePersistentExpectedServices(ctx context.Context, root string, commandName string, procedureName string, procedure *domain.Procedure, ports []domain.Port) error {
-	return b.ensureExpectedServicesWithOptions(ctx, root, commandName, procedureName, procedure, ports, true)
-}
-
-func (b *Backend) ensureExpectedServicesWithOptions(ctx context.Context, root string, commandName string, procedureName string, procedure *domain.Procedure, ports []domain.Port, publishNotReady bool) error {
+func (b *Backend) ensureExpectedServicesWithOptions(ctx context.Context, root string, commandName string, procedureName string, procedure *domain.Procedure, ports []domain.Port, publishNotReady bool, phase servicePhase) error {
 	namespace, _, err := parseRef(root)
 	if err != nil {
 		logger.Log().Error("Cannot reconcile Kubernetes Services for invalid root", zap.String("root", root), zap.String("command", commandName), zap.String("procedure", procedureName), zap.Error(err))
@@ -182,6 +183,15 @@ func (b *Backend) ensureExpectedServicesWithOptions(ctx context.Context, root st
 			return err
 		}
 		service.Spec.PublishNotReadyAddresses = publishNotReady
+		if phase.gated[expected.Name] {
+			service.Labels[readinessGatedLabel] = "true"
+			service.Spec.PublishNotReadyAddresses = false
+			service.Spec.Selector[labelCommand] = dnsLabel(commandName)
+			service.Spec.Selector[labelProcedure] = dnsLabel(phase.procedure)
+			if phase.revision != "" {
+				service.Spec.Selector[readinessRevisionLabel] = phase.revision
+			}
+		}
 		logger.Log().Debug("Reconciling Kubernetes expected-port Service",
 			zap.String("namespace", namespace),
 			zap.String("command", commandName),

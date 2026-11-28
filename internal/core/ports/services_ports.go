@@ -96,6 +96,7 @@ type RuntimeScrollStore interface {
 }
 
 type RuntimeCommand struct {
+	ReadinessPorts map[string]bool
 	// WorkloadAPIURL is the configured base URL for backend-provided workload tools.
 	WorkloadAPIURL string
 	// Name identifies the command within the Scroll.

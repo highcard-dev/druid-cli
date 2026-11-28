@@ -30,7 +30,7 @@ func (b *Backend) StopRuntime(root string) error {
 		delete(b.containers, key)
 	}
 	b.mu.Unlock()
-	return nil
+	return b.removeGateNetworks(ctx, root, true)
 }
 
 func (b *Backend) StopCommand(root string, command string) error {
@@ -62,7 +62,7 @@ func (b *Backend) StopCommand(root string, command string) error {
 		}
 	}
 	b.mu.Unlock()
-	return nil
+	return b.removeGateNetworks(ctx, root, false)
 }
 
 func (b *Backend) DeleteRuntime(root string, purgeData bool) error {
