@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/docker/docker/client"
@@ -19,6 +20,7 @@ type Backend struct {
 }
 
 type Config struct {
+	StateDir          string
 	WorkerImage       string
 	Network           string
 	Storage           string
@@ -110,6 +112,16 @@ func NewWithConfig(config Config, observer ports.ProcedureStatusObserver) (*Back
 			return nil, fmt.Errorf("docker bind root must be absolute: %s", config.BindRoot)
 		}
 	}
+	if config.Storage == StorageBind && config.StateDir != "" {
+		private, err := filepath.Abs(filepath.Join(config.StateDir, "private"))
+		if err != nil {
+			return nil, err
+		}
+		bind := filepath.Clean(config.BindRoot)
+		if pathContains(bind, private) || pathContains(private, bind) {
+			return nil, fmt.Errorf("docker bind root must be separate from daemon private state")
+		}
+	}
 	cli, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
 	if err != nil {
 		return nil, err
@@ -132,4 +144,9 @@ func (b *Backend) RootRef(id string, _ string) string {
 		return id
 	}
 	return root
+}
+
+func pathContains(parent, candidate string) bool {
+	rel, err := filepath.Rel(parent, candidate)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }

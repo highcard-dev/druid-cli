@@ -21,6 +21,28 @@ func (b *Backend) RunCommand(command ports.RuntimeCommand) (*int, error) {
 		if env == nil {
 			env = procedure.Env
 		}
+		if !procedure.IsSignal() && len(command.Secrets.Declarations) > 0 {
+			resolved, err := b.secretsForProcedure(command)
+			if err != nil {
+				return nil, err
+			}
+			env = maps.Clone(env)
+			if env == nil {
+				env = make(map[string]string)
+			}
+			for key, value := range resolved {
+				if _, exists := env[key]; exists {
+					return nil, fmt.Errorf("environment conflicts with deployment secret %s", key)
+				}
+				env[key] = value
+			}
+			copyProcedure := *procedure
+			copyProcedure.RuntimeSecretKeys = make([]string, 0, len(resolved))
+			for key := range resolved {
+				copyProcedure.RuntimeSecretKeys = append(copyProcedure.RuntimeSecretKeys, key)
+			}
+			procedure = &copyProcedure
+		}
 		if command.WorkloadAPIURL != "" {
 			env = maps.Clone(env)
 			if env == nil {

@@ -218,7 +218,18 @@ func runRuntimeDaemon() error {
 		callbackApp.Use(workloadIdentityMiddleware(workloadAuthenticator, callbackAllowUnsafe))
 		callbackapi.RegisterHandlers(callbackApp, runtimeCallbackHandler{callbacks: callbacks, allowUnauthenticated: callbackAllowUnsafe})
 	}
-	return listenRuntimeHTTP(managementApp, publicApp, callbackApp, callbackListener, runtime.Store.StateDir())
+	var secretListener net.Listener
+	var secretApp *fiber.App
+	if runtime.Backend.Name() == "docker" {
+		secretListener, err = openSecretSyncSocket(runtime.Store.StateDir())
+		if err != nil {
+			return err
+		}
+		defer secretListener.Close()
+		logger.Log().Info("Starting private Docker secret sync socket", zap.String("path", secretListener.Addr().String()))
+		secretApp = runtimehandlers.NewDockerSecretSyncApp(scrollHandler)
+	}
+	return listenRuntimeHTTP(managementApp, publicApp, callbackApp, callbackListener, runtime.Store.StateDir(), secretApp, secretListener)
 }
 
 func workerCallbackAllowsUnsafeFallback(authenticator ports.RuntimeWorkloadAuthenticator, allowUnsafeManagement bool) bool {
@@ -316,8 +327,11 @@ func openWorkerCallbackListener(listen string) (net.Listener, error) {
 	return net.Listen("tcp", listen)
 }
 
-func listenRuntimeHTTP(managementApp *fiber.App, publicApp *fiber.App, callbackApp *fiber.App, callbackListener net.Listener, stateDir string) error {
-	errCh := make(chan error, 4)
+func listenRuntimeHTTP(managementApp *fiber.App, publicApp *fiber.App, callbackApp *fiber.App, callbackListener net.Listener, stateDir string, secretApp *fiber.App, secretListener net.Listener) error {
+	errCh := make(chan error, 5)
+	if secretListener != nil {
+		go func() { errCh <- secretApp.Listener(secretListener) }()
+	}
 	go func() {
 		errCh <- listenRuntimeDaemon(managementApp, stateDir)
 	}()

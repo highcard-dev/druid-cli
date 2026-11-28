@@ -100,6 +100,9 @@ func (b *Backend) DeleteRuntime(root string, purgeData bool) error {
 	if err := b.StopRuntime(root); err != nil {
 		return err
 	}
+	if err := b.pruneSecretProjections(context.Background(), root, ""); err != nil {
+		return err
+	}
 	if err := b.deleteRuntimeServices(context.Background(), root, options); err != nil {
 		logger.Log().Error("Failed to delete Kubernetes runtime Services", zap.String("root", root), zap.Error(err))
 		return err

@@ -295,12 +295,16 @@ func (s *RuntimeSupervisor) applyMaterializedScroll(runtimeScroll *domain.Runtim
 	runtimeScroll.ArtifactDigest = materialized.ArtifactDigest
 	runtimeScroll.Root = materialized.Root
 	runtimeScroll.ScrollName = scroll.Name
+	runtimeScroll.Secrets.AcceptManifest(scrollService.GetFile())
 	runtimeScroll.ScrollYAML = string(materialized.ScrollYAML)
 	runtimeScroll.InstalledReleaseState = domain.InstalledReleaseReady
 	runtimeScroll.Status = domain.RuntimeScrollStatusCreated
 	runtimeScroll.LastError = ""
 	runtimeScroll.Procedures = domain.ProcedureStatusMap{}
 	if err := s.store.UpdateScroll(runtimeScroll); err != nil {
+		return nil, err
+	}
+	if err := reconcileSecretManifest(s.runtimeBackend, runtimeScroll); err != nil {
 		return nil, err
 	}
 	if err := s.publishDeclaredUI(runtimeScroll, scroll); err != nil {

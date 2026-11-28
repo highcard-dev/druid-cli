@@ -111,10 +111,12 @@ func (b *Backend) waitForJobWithIdleStop(ctx context.Context, namespace string, 
 		}
 		if kubernetesJobFailed(job) {
 			exitCode, detail := b.jobFailure(ctx, namespace, jobName)
+			detail = safeJobDiagnostic(job, detail)
 			logger.Log().Error("Kubernetes job failed", zap.String("namespace", namespace), zap.String("job", jobName), zap.Int("exit_code", exitCode), zap.String("detail", detail), zap.Int32("succeeded", job.Status.Succeeded), zap.Int32("failed", job.Status.Failed), zap.Int32("active", job.Status.Active))
 			return &exitCode, fmt.Errorf("job %s failed: %s", jobName, detail)
 		}
 		if exitCode, detail, ok := b.jobStartupFailure(ctx, namespace, jobName, time.Since(startedAt) > time.Minute); ok {
+			detail = safeJobDiagnostic(job, detail)
 			logger.Log().Error("Kubernetes job startup failed", zap.String("namespace", namespace), zap.String("job", jobName), zap.Int("exit_code", exitCode), zap.String("detail", detail), zap.Int32("succeeded", job.Status.Succeeded), zap.Int32("failed", job.Status.Failed), zap.Int32("active", job.Status.Active))
 			return &exitCode, fmt.Errorf("job %s failed: %s", jobName, detail)
 		}
@@ -235,4 +237,19 @@ func startupContainerFailure(podName string, status corev1.ContainerStatus) (int
 	default:
 		return 1, "", false
 	}
+}
+
+// A container may write an environment value to its termination message.
+func safeJobDiagnostic(job *batchv1.Job, message string) string {
+	spec := &job.Spec.Template.Spec
+	for _, containers := range [][]corev1.Container{spec.InitContainers, spec.Containers} {
+		for _, c := range containers {
+			for _, env := range c.Env {
+				if env.ValueFrom != nil && env.ValueFrom.SecretKeyRef != nil && strings.HasPrefix(env.ValueFrom.SecretKeyRef.Name, "druid-effective-") {
+					return "container with deployment secrets failed"
+				}
+			}
+		}
+	}
+	return message
 }

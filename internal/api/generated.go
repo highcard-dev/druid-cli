@@ -209,9 +209,12 @@ type RuntimeScroll struct {
 	Root          string                    `json:"root"`
 	Routing       *[]RuntimeRouteAssignment `json:"routing,omitempty"`
 	ScrollName    string                    `json:"scroll_name"`
-	Status        RuntimeScrollStatus       `json:"status"`
-	UiPackages    *RuntimeUIPackages        `json:"ui_packages,omitempty"`
-	UpdatedAt     time.Time                 `json:"updated_at"`
+
+	// SecretDeclarations Declaration metadata for the installed release. Includes only public manifest defaults.
+	SecretDeclarations *[]SecretDeclaration `json:"secret_declarations,omitempty"`
+	Status             RuntimeScrollStatus  `json:"status"`
+	UiPackages         *RuntimeUIPackages   `json:"ui_packages,omitempty"`
+	UpdatedAt          time.Time            `json:"updated_at"`
 }
 
 // RuntimeScrollStatus defines model for RuntimeScroll.Status.
@@ -228,6 +231,25 @@ type RuntimeUIPackage struct {
 
 // RuntimeUIPackages defines model for RuntimeUIPackages.
 type RuntimeUIPackages map[string]RuntimeUIPackage
+
+// SecretDeclaration defines model for SecretDeclaration.
+type SecretDeclaration struct {
+	Default     *string `json:"default,omitempty"`
+	Description *string `json:"description,omitempty"`
+	Name        string  `json:"name"`
+}
+
+// SyncDeploymentSecretsRequest defines model for SyncDeploymentSecretsRequest.
+type SyncDeploymentSecretsRequest struct {
+	DeploymentUid string `json:"deployment_uid"`
+	Generation    int64  `json:"generation"`
+
+	// Overrides Full replacement accepted only on the private Docker secret sync socket.
+	Overrides *map[string]string `json:"overrides,omitempty"`
+
+	// SourceName Canonical Kubernetes Secret name in the deployment namespace.
+	SourceName *string `json:"source_name,omitempty"`
+}
 
 // UpdateScrollRequest defines model for UpdateScrollRequest.
 type UpdateScrollRequest struct {
@@ -262,6 +284,9 @@ type RestoreScrollJSONRequestBody = RuntimeArtifactOperationRequest
 
 // ApplyScrollRoutingJSONRequestBody defines body for ApplyScrollRouting for application/json ContentType.
 type ApplyScrollRoutingJSONRequestBody = ApplyRoutingRequest
+
+// SyncDeploymentSecretsJSONRequestBody defines body for SyncDeploymentSecrets for application/json ContentType.
+type SyncDeploymentSecretsJSONRequestBody = SyncDeploymentSecretsRequest
 
 // PublishScrollUIPackageJSONRequestBody defines body for PublishScrollUIPackage for application/json ContentType.
 type PublishScrollUIPackageJSONRequestBody = PublishUIPackageRequest
@@ -399,6 +424,11 @@ type ClientInterface interface {
 
 	// GetScrollRoutingTargets request
 	GetScrollRoutingTargets(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SyncDeploymentSecretsWithBody request with any body
+	SyncDeploymentSecretsWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	SyncDeploymentSecrets(ctx context.Context, id string, body SyncDeploymentSecretsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// StartScroll request
 	StartScroll(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -662,6 +692,30 @@ func (c *Client) ApplyScrollRouting(ctx context.Context, id string, body ApplySc
 
 func (c *Client) GetScrollRoutingTargets(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetScrollRoutingTargetsRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) SyncDeploymentSecretsWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSyncDeploymentSecretsRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) SyncDeploymentSecrets(ctx context.Context, id string, body SyncDeploymentSecretsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSyncDeploymentSecretsRequest(c.Server, id, body)
 	if err != nil {
 		return nil, err
 	}
@@ -1366,6 +1420,53 @@ func NewGetScrollRoutingTargetsRequest(server string, id string) (*http.Request,
 	return req, nil
 }
 
+// NewSyncDeploymentSecretsRequest calls the generic SyncDeploymentSecrets builder with application/json body
+func NewSyncDeploymentSecretsRequest(server string, id string, body SyncDeploymentSecretsJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSyncDeploymentSecretsRequestWithBody(server, id, "application/json", bodyReader)
+}
+
+// NewSyncDeploymentSecretsRequestWithBody generates requests for SyncDeploymentSecrets with any type of body
+func NewSyncDeploymentSecretsRequestWithBody(server string, id string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "id", runtime.ParamLocationPath, id)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/scrolls/%s/secrets", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewStartScrollRequest generates requests for StartScroll
 func NewStartScrollRequest(server string, id string) (*http.Request, error) {
 	var err error
@@ -1669,6 +1770,11 @@ type ClientWithResponsesInterface interface {
 
 	// GetScrollRoutingTargetsWithResponse request
 	GetScrollRoutingTargetsWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*GetScrollRoutingTargetsResponse, error)
+
+	// SyncDeploymentSecretsWithBodyWithResponse request with any body
+	SyncDeploymentSecretsWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SyncDeploymentSecretsResponse, error)
+
+	SyncDeploymentSecretsWithResponse(ctx context.Context, id string, body SyncDeploymentSecretsJSONRequestBody, reqEditors ...RequestEditorFn) (*SyncDeploymentSecretsResponse, error)
 
 	// StartScrollWithResponse request
 	StartScrollWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*StartScrollResponse, error)
@@ -2046,6 +2152,27 @@ func (r GetScrollRoutingTargetsResponse) StatusCode() int {
 	return 0
 }
 
+type SyncDeploymentSecretsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+}
+
+// Status returns HTTPResponse.Status
+func (r SyncDeploymentSecretsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SyncDeploymentSecretsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type StartScrollResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -2338,6 +2465,23 @@ func (c *ClientWithResponses) GetScrollRoutingTargetsWithResponse(ctx context.Co
 		return nil, err
 	}
 	return ParseGetScrollRoutingTargetsResponse(rsp)
+}
+
+// SyncDeploymentSecretsWithBodyWithResponse request with arbitrary body returning *SyncDeploymentSecretsResponse
+func (c *ClientWithResponses) SyncDeploymentSecretsWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SyncDeploymentSecretsResponse, error) {
+	rsp, err := c.SyncDeploymentSecretsWithBody(ctx, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSyncDeploymentSecretsResponse(rsp)
+}
+
+func (c *ClientWithResponses) SyncDeploymentSecretsWithResponse(ctx context.Context, id string, body SyncDeploymentSecretsJSONRequestBody, reqEditors ...RequestEditorFn) (*SyncDeploymentSecretsResponse, error) {
+	rsp, err := c.SyncDeploymentSecrets(ctx, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSyncDeploymentSecretsResponse(rsp)
 }
 
 // StartScrollWithResponse request returning *StartScrollResponse
@@ -2827,6 +2971,22 @@ func ParseGetScrollRoutingTargetsResponse(rsp *http.Response) (*GetScrollRouting
 	return response, nil
 }
 
+// ParseSyncDeploymentSecretsResponse parses an HTTP response from a SyncDeploymentSecretsWithResponse call
+func ParseSyncDeploymentSecretsResponse(rsp *http.Response) (*SyncDeploymentSecretsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SyncDeploymentSecretsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	return response, nil
+}
+
 // ParseStartScrollResponse parses an HTTP response from a StartScrollWithResponse call
 func ParseStartScrollResponse(rsp *http.Response) (*StartScrollResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -3007,6 +3167,9 @@ type ServerInterface interface {
 	// Get stable backend routing targets
 	// (GET /api/v1/scrolls/{id}/routing/targets)
 	GetScrollRoutingTargets(c *fiber.Ctx, id string) error
+	// Synchronize deployment secret binding or a private Docker snapshot
+	// (PUT /api/v1/scrolls/{id}/secrets)
+	SyncDeploymentSecrets(c *fiber.Ctx, id string) error
 	// Start runtime scroll
 	// (POST /api/v1/scrolls/{id}/start)
 	StartScroll(c *fiber.Ctx, id string) error
@@ -3271,6 +3434,22 @@ func (siw *ServerInterfaceWrapper) GetScrollRoutingTargets(c *fiber.Ctx) error {
 	return siw.Handler.GetScrollRoutingTargets(c, id)
 }
 
+// SyncDeploymentSecrets operation middleware
+func (siw *ServerInterfaceWrapper) SyncDeploymentSecrets(c *fiber.Ctx) error {
+
+	var err error
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Params("id"), &id, runtime.BindStyledParameterOptions{Explode: false, Required: true})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter id: %w", err).Error())
+	}
+
+	return siw.Handler.SyncDeploymentSecrets(c, id)
+}
+
 // StartScroll operation middleware
 func (siw *ServerInterfaceWrapper) StartScroll(c *fiber.Ctx) error {
 
@@ -3412,6 +3591,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Get(options.BaseURL+"/api/v1/scrolls/:id/routing/targets", wrapper.GetScrollRoutingTargets)
 
+	router.Put(options.BaseURL+"/api/v1/scrolls/:id/secrets", wrapper.SyncDeploymentSecrets)
+
 	router.Post(options.BaseURL+"/api/v1/scrolls/:id/start", wrapper.StartScroll)
 
 	router.Post(options.BaseURL+"/api/v1/scrolls/:id/stop", wrapper.StopScroll)
@@ -3427,59 +3608,65 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 // Base64 encoded, gzipped, json marshaled Swagger object
 var swaggerSpec = []string{
 
-	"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",
+	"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",
+	"//8PUISYi0kAAA==",
 }
 
 // GetSwagger returns the content of the embedded swagger specification file

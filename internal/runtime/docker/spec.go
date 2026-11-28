@@ -47,6 +47,10 @@ func containerSpec(commandName string, procedure *domain.Procedure, root string,
 		mounts = append(mounts, dockerMount)
 	}
 
+	labels := map[string]string{"druid.command": commandName, "druid.root-hash": rootHash(root)}
+	if len(procedure.RuntimeSecretKeys) > 0 {
+		labels["druid.secret-env"] = "true"
+	}
 	return &container.Config{
 			Image:        procedure.Image,
 			Cmd:          procedure.Command,
@@ -58,10 +62,7 @@ func containerSpec(commandName string, procedure *domain.Procedure, root string,
 			AttachStderr: true,
 			OpenStdin:    true,
 			Tty:          procedure.TTY,
-			Labels: map[string]string{
-				"druid.command":   commandName,
-				"druid.root-hash": rootHash(root),
-			},
+			Labels:       labels,
 		}, &container.HostConfig{
 			Mounts:       mounts,
 			PortBindings: portBindings,

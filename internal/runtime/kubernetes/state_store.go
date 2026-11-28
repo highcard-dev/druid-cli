@@ -19,6 +19,7 @@ import (
 const (
 	runtimeStateComponent = "runtime-state"
 
+	configMapKeySecretState           = "secret_state"
 	configMapKeyID                    = "id"
 	configMapKeyOwnerID               = "owner_id"
 	configMapKeyArtifact              = "artifact"
@@ -190,6 +191,10 @@ func runtimeScrollConfigMap(namespace string, scroll *domain.RuntimeScroll) (*co
 	if err != nil {
 		return nil, err
 	}
+	secretState, err := json.Marshal(scroll.Secrets)
+	if err != nil {
+		return nil, err
+	}
 	uiPackages, err := json.Marshal(scroll.UIPackages)
 	if err != nil {
 		return nil, err
@@ -206,6 +211,7 @@ func runtimeScrollConfigMap(namespace string, scroll *domain.RuntimeScroll) (*co
 			},
 		},
 		Data: map[string]string{
+			configMapKeySecretState:           string(secretState),
 			configMapKeyID:                    scroll.ID,
 			configMapKeyOwnerID:               scroll.OwnerID,
 			configMapKeyArtifact:              scroll.Artifact,
@@ -284,6 +290,11 @@ func runtimeScrollFromConfigMap(configMap *corev1.ConfigMap) (*domain.RuntimeScr
 	}
 	if scroll.Status == "" {
 		scroll.Status = domain.RuntimeScrollStatusCreated
+	}
+	if data[configMapKeySecretState] != "" {
+		if err := json.Unmarshal([]byte(data[configMapKeySecretState]), &scroll.Secrets); err != nil {
+			return nil, err
+		}
 	}
 	return scroll, nil
 }

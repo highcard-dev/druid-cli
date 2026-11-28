@@ -95,6 +95,10 @@ type RuntimeScrollStore interface {
 }
 
 type RuntimeCommand struct {
+	// Set only for commands originating in the accepted artifact. This contains
+	// public declarations and a backend binding, never owner override values.
+	Secrets        domain.RuntimeSecretState
+	ArtifactDigest string
 	// WorkloadAPIURL is the configured base URL for backend-provided workload tools.
 	WorkloadAPIURL string
 	// Name identifies the command within the Scroll.
