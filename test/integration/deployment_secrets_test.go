@@ -106,7 +106,12 @@ commands:
 	bins := e2e.BuildBinaries(t)
 	socket := filepath.Join(os.TempDir(), "druid-secret-test-"+id+".sock")
 	t.Cleanup(func() { os.Remove(socket) })
-	e2e.StartDaemon(t, bins, backend, socket, state, daemonArgs, nil)
+	logs := e2e.StartDaemon(t, bins, backend, socket, state, daemonArgs, nil)
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("test daemon logs:\n%s", logs.String())
+		}
+	})
 	e2e.WaitHTTP(t, "http://"+management+"/api/v1/health")
 	route := "/api/v1/scrolls/" + id
 	t.Cleanup(func() { e2e.UnixJSONRequest(t, socket, http.MethodDelete, route+"?purge_data=true", "") })

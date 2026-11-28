@@ -108,3 +108,15 @@ func TestOperationLockOwnsIDFromRequest(t *testing.T) {
 		t.Fatal("a reused request buffer changed the lock used for this deployment")
 	}
 }
+
+func TestCommandQueueOwnsNameFromRequest(t *testing.T) {
+	session := newRuntimeSessionExecutionTest(t, executionScrollYAML(), &fakeWorkerBackend{})
+	path := []byte("serve")
+	if _, err := session.enqueueQueueItem(fiberutils.UnsafeString(path), coreservices.AddItemOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	copy(path, "other")
+	if session.queue["serve"] == nil || session.runtimeScroll.Procedures["serve"] == nil {
+		t.Fatal("reusing the HTTP request buffer changed the queued command or its procedure status")
+	}
+}
