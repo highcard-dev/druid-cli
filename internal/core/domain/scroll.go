@@ -370,6 +370,9 @@ func (sc *Scroll) Validate(strict bool) error {
 				if _, err := p.Readiness.Resolve(p, sc.Ports); err != nil {
 					return fmt.Errorf("command %s: %w", cmd, err)
 				}
+				if err := validateReadinessWake(cis, p); err != nil {
+					return fmt.Errorf("command %s: %w", cmd, err)
+				}
 			}
 			switch p.Kind() {
 			case ProcedureTypeContainer:

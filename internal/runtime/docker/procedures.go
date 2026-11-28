@@ -17,6 +17,11 @@ import (
 func (b *Backend) RunCommand(command ports.RuntimeCommand) (*int, error) {
 	for idx, procedure := range command.Command.Procedures {
 		procedureName := domain.ProcedureName(command.Name, idx, procedure)
+		if len(command.ReadinessPorts) > 0 {
+			routed := *procedure
+			routed.ExpectedPorts = procedure.RoutablePorts(command.ReadinessPorts, command.Command.Run != domain.RunModePersistent)
+			procedure = &routed
+		}
 		env := command.ProcedureEnv[procedureName]
 		if env == nil {
 			env = procedure.Env

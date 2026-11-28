@@ -21,3 +21,25 @@ func TestReadinessProbeValidation(t *testing.T) {
 		t.Fatal("accepted UDP serving port")
 	}
 }
+
+func TestGatedPortOwnership(t *testing.T) {
+	ports := []ExpectedPort{{Name: "web"}}
+	serving := &Procedure{ExpectedPorts: ports, Readiness: &ReadinessProbe{Kind: "tcp", Port: "web"}}
+	gated := map[string]bool{"web": true}
+	job := &Procedure{ExpectedPorts: ports, Command: []string{"sh", "-c", "echo druid-coldstarter"}}
+	wake := &Procedure{ExpectedPorts: ports, Command: []string{"/bin/druid-coldstarter"}}
+	if len(job.RoutablePorts(gated, true)) > 0 || len(wake.RoutablePorts(gated, false)) > 0 {
+		t.Fatal("unprobed producer claimed a gated port")
+	}
+	if len(wake.RoutablePorts(gated, true)) != 1 || len(serving.RoutablePorts(gated, false)) != 1 {
+		t.Fatal("serving or wake procedure lost the gated port")
+	}
+	cmd := &CommandInstructionSet{Procedures: []*Procedure{wake, serving}, Run: RunModePersistent}
+	if err := validateReadinessWake(cmd, serving); err == nil {
+		t.Fatal("built-in wake cannot receive traffic as an init container on the gated port")
+	}
+	cmd.Procedures[0] = job
+	if err := validateReadinessWake(cmd, serving); err != nil {
+		t.Fatal(err)
+	}
+}

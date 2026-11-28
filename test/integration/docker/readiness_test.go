@@ -3,7 +3,6 @@
 package docker_test
 
 import (
-	"crypto/sha1"
 	"fmt"
 	"net/http"
 	"os"
@@ -29,7 +28,7 @@ func TestReadinessControlsNewConnections(t *testing.T) {
 	}
 	content := strings.Replace(string(raw), "        expectedPorts:", "        readiness: {kind: http, port: http, path: /health, periodSeconds: 1, timeoutSeconds: 1, failureThreshold: 1}\n        expectedPorts:", 1)
 	extraPort := e2e.FreePort(t)
-	content = strings.Replace(content, "commands:\n", fmt.Sprintf("  - {name: upstream, port: %d, protocol: http}\ncommands:\n  upstream:\n    run: persistent\n    procedures:\n      - id: db-%s\n        image: busybox:1.36\n        expectedPorts: [{name: upstream}]\n        command: [sh, -ec, 'echo peer > /tmp/check; exec httpd -f -h /tmp -p %d']\n", extraPort, name, extraPort), 1)
+	content = strings.Replace(content, "commands:\n", fmt.Sprintf("  - {name: upstream, port: %d, protocol: http, visibility: private}\ncommands:\n  upstream:\n    run: persistent\n    procedures:\n      - id: db-%s\n        image: busybox:1.36\n        expectedPorts: [{name: upstream}, {name: http}]\n        command: [sh, -ec, 'echo peer > /tmp/check; exec httpd -f -h /tmp -p %d']\n", extraPort, name, extraPort), 1)
 	if err := os.WriteFile(manifest, []byte(content), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -78,6 +77,13 @@ func TestReadinessControlsNewConnections(t *testing.T) {
 		frontend = strings.TrimSpace(e2e.Run(t, "docker", "ps", "-q", "--filter", "label=druid.role=readiness-frontend", "--filter", "label=druid.root-hash="+rootHash))
 		return frontend != ""
 	})
+	peer := strings.TrimSpace(e2e.Run(t, "docker", "ps", "-q", "--filter", "label=druid.procedure=db-"+name))
+	// The unrelated command also declared the gated port. It still starts and
+	// serves its own private port, but must never publish the gated host port.
+	if got := e2e.Run(t, "docker", "inspect", "-f", `{{len .HostConfig.PortBindings}}`, peer); strings.TrimSpace(got) != "0" {
+		t.Fatalf("unprobed peer published a gated port: %s", got)
+	}
+
 	bridge := "druid-net-" + rootHash
 	aliases := strings.Fields(e2e.Run(t, "docker", "inspect", "-f", fmt.Sprintf(`{{range (index .NetworkSettings.Networks %q).Aliases}}{{.}} {{end}}`, bridge), frontend))
 	alias := ""
@@ -98,8 +104,9 @@ func TestReadinessControlsNewConnections(t *testing.T) {
 	private := func() bool {
 		return exec.Command("docker", "exec", client, "wget", "-T", "1", "-qO-", "http://"+alias+fmt.Sprintf(":%d/index.txt", port)).Run() == nil
 	}
-	peerHash := sha1.Sum([]byte("upstream"))
-	peerURL := fmt.Sprintf("http://druid-port-%x:%d/check", peerHash[:5], extraPort)
+	peerName := strings.TrimSpace(e2e.Run(t, "docker", "exec", worker, "printenv", "DRUID_PORT_UPSTREAM_INTERNAL_HOST"))
+	peerNumber := strings.TrimSpace(e2e.Run(t, "docker", "exec", worker, "printenv", "DRUID_PORT_UPSTREAM"))
+	peerURL := "http://" + peerName + ":" + peerNumber + "/check"
 	wait(true, func() bool {
 		out, err := exec.Command("docker", "exec", worker, "wget", "-T", "2", "-qO-", peerURL).Output()
 		return err == nil && strings.TrimSpace(string(out)) == "peer"

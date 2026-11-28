@@ -175,7 +175,7 @@ func (b *Backend) ensureExpectedServicesWithOptions(ctx context.Context, root st
 		return err
 	}
 	portsByName := portsByName(ports)
-	for _, expected := range procedure.ExpectedPorts {
+	for _, expected := range procedure.RoutablePorts(phase.gated, phase.finite) {
 		port := portsByName[expected.Name]
 		service, err := serviceSpec(namespace, root, portServiceSelector(refPVCName(root), expected.Name), expected.Name, port)
 		if err != nil {

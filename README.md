@@ -129,6 +129,21 @@ ports:
 
 Here `events` has no public routing target, Ingress, or Docker host binding. Developer tools have separate reserved ports: webdav (HTTP 8084), vscode (HTTP 3333), ssh (TCP 2222) and openhands (HTTP 8000). To give the entire deployment zero public targets, mark those four names private at their existing protocols and numbers as well. For existing deployments, upgrade the operator first so it can withdraw the last external reservation and Ingress. Then upgrade the daemon before switching a published port to private.
 
+### Serving procedure readiness
+
+A persistent command can declare a readiness check on its final container procedure. The named port must appear in that procedure's `expectedPorts`.
+
+```yaml
+readiness:
+  kind: http
+  port: web
+  path: /health
+```
+
+Use `kind: tcp` and omit `path` for a TCP connect check. A new instance starts unready. HTTP status codes 200–399 or a successful TCP connection count toward readiness. The defaults are a five-second period, two-second timeout, one success to admit traffic and three consecutive failures to withdraw. Override them with `periodSeconds`, `timeoutSeconds`, `successThreshold`, `failureThreshold` or `initialDelaySeconds`. Existing streams can finish after withdrawal. Check the runtime ports API for the observed state and ready count.
+
+Kubernetes uses a native Pod probe and a readiness-aware Service. Docker uses the configured Druid worker image to proxy the procedure's TCP connections, including HTTP and gRPC, through a stable frontend. Sibling procedures use the injected internal host and port. When adding a probe to a running, directly published Docker workload, stop and restart it to transfer the published socket. For cold start, use a finite wake command as a dependency of the persistent serving command so the wake listener can receive the first connection.
+
 ## Documentation
 
 Read more at https://docs.druid.gg/cli

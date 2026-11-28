@@ -53,3 +53,31 @@ func TestStaleFrontendSnapshotIsIgnored(t *testing.T) {
 		t.Fatal("removal failed")
 	}
 }
+
+func TestConsecutiveProbesAfterTransportFailure(t *testing.T) {
+	g := gate{config: Config{Probe: domain.ProbeConfig{SuccessThreshold: 2, FailureThreshold: 2, TimeoutSeconds: 1}}, status: Status{Member: Member{Host: "127.0.0.1"}}}
+	check := func(result string, want int) {
+		t.Helper()
+		g.observe(result)
+		if int(g.status.Health.Ready) != want {
+			t.Fatalf("probe %q produced %+v, want %d ready", result, g.status.Health, want)
+		}
+	}
+	check("", 0)
+	check("", 1)
+	check("HTTP503", 1)
+	check("", 1)
+	check("HTTP503", 1)
+	check("HTTP503", 0)
+	check("", 0)
+	check("", 1)
+	// A failed application dial immediately withdraws the target.
+	client, peer := net.Pipe()
+	defer peer.Close()
+	g.forward(context.Background(), client, 0)
+	if g.status.Health.Ready != 0 || g.status.Health.Reason != "ConnectionFailed" {
+		t.Fatal(g.status.Health)
+	}
+	check("", 0)
+	check("", 1)
+}

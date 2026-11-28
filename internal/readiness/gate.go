@@ -44,11 +44,12 @@ type Status struct {
 	TX       uint64
 }
 type gate struct {
-	mu     sync.Mutex
-	config Config
-	status Status
-	cancel context.CancelFunc
-	rx, tx atomic.Uint64
+	mu                  sync.Mutex
+	config              Config
+	status              Status
+	cancel              context.CancelFunc
+	successes, failures int32
+	rx, tx              atomic.Uint64
 }
 
 func Serve(ctx context.Context, c Config) error {
@@ -128,6 +129,7 @@ func (g *gate) control(ctx context.Context, req Request) Status {
 		}
 		g.status.Revision++
 		g.status.Member = *req.Member
+		g.successes, g.failures = 0, 0
 		g.status.Health = domain.PortReadiness{State: "notReady", Reason: "NoCandidate", Desired: 1, Generation: req.Member.Identity, ObservedAt: time.Now().UTC()}
 		if req.Member.Identity != "" {
 			var probeCtx context.Context
@@ -146,7 +148,6 @@ func (g *gate) monitor(ctx context.Context, m Member, revision uint64) {
 	c := g.config.Probe
 	timer := time.NewTimer(time.Duration(c.InitialDelaySeconds) * time.Second)
 	defer timer.Stop()
-	var successes, failures int32
 	for {
 		select {
 		case <-ctx.Done():
@@ -160,27 +161,37 @@ func (g *gate) monitor(ctx context.Context, m Member, revision uint64) {
 			g.mu.Unlock()
 			return
 		}
-		if reason == "" {
-			successes++
-			failures = 0
-			if successes >= c.SuccessThreshold {
-				g.status.Health.Ready = 1
-				g.status.Health.State = "ready"
-				g.status.Health.Reason = ""
-			}
-		} else {
-			failures++
-			successes = 0
-			if failures >= c.FailureThreshold || g.status.Health.Ready == 0 {
-				g.status.Health.Ready = 0
-				g.status.Health.State = "notReady"
-				g.status.Health.Reason = reason
-			}
-		}
-		g.status.Health.ObservedAt = time.Now().UTC()
+		g.observe(reason)
 		g.mu.Unlock()
 		timer.Reset(time.Until(started.Add(time.Duration(c.PeriodSeconds) * time.Second)))
 	}
+}
+
+// observe applies one probe result under the gate lock, shared with transport
+// failures so admission always requires consecutive successes.
+func (g *gate) observe(reason string) {
+	if reason == "" {
+		g.failures = 0
+		if g.successes < g.config.Probe.SuccessThreshold {
+			g.successes++
+		}
+		if g.successes >= g.config.Probe.SuccessThreshold {
+			g.status.Health.Ready = 1
+			g.status.Health.State = "ready"
+			g.status.Health.Reason = ""
+		}
+	} else {
+		g.successes = 0
+		if g.failures < g.config.Probe.FailureThreshold {
+			g.failures++
+		}
+		if g.failures >= g.config.Probe.FailureThreshold || g.status.Health.Ready == 0 {
+			g.status.Health.Ready = 0
+			g.status.Health.State = "notReady"
+			g.status.Health.Reason = reason
+		}
+	}
+	g.status.Health.ObservedAt = time.Now().UTC()
 }
 
 func probe(ctx context.Context, c domain.ProbeConfig, host string) string {
@@ -257,6 +268,7 @@ func (g *gate) forward(ctx context.Context, client net.Conn, port int) {
 	if err != nil {
 		g.mu.Lock()
 		if g.status.Revision == s.Revision {
+			g.successes, g.failures = 0, 0
 			g.status.Health.Ready = 0
 			g.status.Health.State = "notReady"
 			g.status.Health.Reason = "ConnectionFailed"

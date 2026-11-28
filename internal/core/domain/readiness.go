@@ -3,6 +3,7 @@ package domain
 import (
 	"fmt"
 	"net/url"
+	"path"
 	"strings"
 	"time"
 )
@@ -79,6 +80,39 @@ func (p ReadinessProbe) Resolve(procedure *Procedure, ports []Port) (ProbeConfig
 		return c, fmt.Errorf("readiness port %q must be an expected port on the serving procedure", p.Port)
 	}
 	return c, nil
+}
+
+func (p *Procedure) isBuiltinWake() bool {
+	return len(p.Command) > 0 && path.Base(p.Command[0]) == "druid-coldstarter"
+}
+
+// RoutablePorts keeps independent commands from taking a readiness-gated
+// Service or Docker alias. Only a finite wake responder can publish the port
+// before the serving procedure is admitted.
+func (p *Procedure) RoutablePorts(gated map[string]bool, finite bool) []ExpectedPort {
+	if len(gated) == 0 || p.Readiness != nil || (finite && p.isBuiltinWake()) {
+		return p.ExpectedPorts
+	}
+	var ports []ExpectedPort
+	for _, ep := range p.ExpectedPorts {
+		if !gated[ep.Name] {
+			ports = append(ports, ep)
+		}
+	}
+	return ports
+}
+
+func validateReadinessWake(cmd *CommandInstructionSet, serving *Procedure) error {
+	gated := make(map[string]bool, len(serving.ExpectedPorts))
+	for _, port := range serving.ExpectedPorts {
+		gated[port.Name] = true
+	}
+	for _, init := range cmd.Procedures[:len(cmd.Procedures)-1] {
+		if init != nil && init.isBuiltinWake() && len(init.ExpectedPorts) > 0 && len(init.RoutablePorts(gated, false)) == 0 {
+			return fmt.Errorf("druid-coldstarter cannot wait on a gated port during initialization; put the wake procedure in a separate finite command and declare it in needs")
+		}
+	}
+	return nil
 }
 
 // A named port may be shared with a coldstarter command. Carry its admission

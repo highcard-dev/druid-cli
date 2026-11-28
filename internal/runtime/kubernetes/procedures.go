@@ -147,7 +147,7 @@ func (b *Backend) runJobProcedure(scrollID string, commandName string, procedure
 		return nil, err
 	}
 	ctx := context.Background()
-	if err := b.ensureExpectedServicesWithOptions(ctx, root, commandName, procedureName, procedure, ports, false, servicePhase{gated: gated, procedure: procedureName}); err != nil {
+	if err := b.ensureExpectedServicesWithOptions(ctx, root, commandName, procedureName, procedure, ports, false, servicePhase{gated: gated, procedure: procedureName, finite: true}); err != nil {
 		logger.Log().Error("Failed to reconcile Kubernetes procedure Services", zap.String("scroll_id", scrollID), zap.String("command", commandName), zap.String("procedure", procedureName), zap.Error(err))
 		return nil, err
 	}

@@ -34,10 +34,10 @@ func gateName(root, resource string) string {
 	return "druid-ready-" + rootHash(root) + "-" + rootHash(resource)
 }
 
-func (b *Backend) ensureBridge(ctx context.Context, name, root, role string) error {
+func (b *Backend) ensureReadinessBridge(ctx context.Context, name, root, command string) error {
 	net, err := b.client.NetworkInspect(ctx, name, network.InspectOptions{})
 	if cerrdefs.IsNotFound(err) {
-		_, err = b.client.NetworkCreate(ctx, name, network.CreateOptions{Driver: "bridge", Labels: map[string]string{dockerLabelRootHash: rootHash(root), dockerLabelRole: role}})
+		_, err = b.client.NetworkCreate(ctx, name, network.CreateOptions{Driver: "bridge", Labels: map[string]string{dockerLabelRootHash: rootHash(root), dockerLabelRole: gateNetworkRole, dockerLabelCommand: command}})
 		if err == nil {
 			return nil
 		}
@@ -47,7 +47,7 @@ func (b *Backend) ensureBridge(ctx context.Context, name, root, role string) err
 	if err != nil {
 		return err
 	}
-	if net.Labels[dockerLabelRootHash] != rootHash(root) || (role == gateNetworkRole && net.Labels[dockerLabelRole] != role) {
+	if net.Labels[dockerLabelRootHash] != rootHash(root) || net.Labels[dockerLabelRole] != gateNetworkRole || net.Labels[dockerLabelCommand] != command {
 		return fmt.Errorf("Docker network %q belongs to another workload", name)
 	}
 	return nil
@@ -58,7 +58,7 @@ func (b *Backend) configureGatedWorker(ctx context.Context, root, resource strin
 		return fmt.Errorf("procedure readiness requires a Docker worker image")
 	}
 	bridge := gateName(root, resource) + "-net"
-	if err := b.ensureBridge(ctx, bridge, root, gateNetworkRole); err != nil {
+	if err := b.ensureReadinessBridge(ctx, bridge, root, config.Labels[dockerLabelCommand]); err != nil {
 		return err
 	}
 	host.NetworkMode = container.NetworkMode(bridge)
@@ -249,29 +249,16 @@ func (b *Backend) WatchReadiness(ctx context.Context) {
 	}
 }
 
-func (b *Backend) removeGateNetworks(ctx context.Context, root string, all bool) error {
-	args := filters.NewArgs(filters.Arg("label", dockerLabelRootHash+"="+rootHash(root)))
+func (b *Backend) removeGateNetworks(ctx context.Context, root, command string) error {
+	args := filters.NewArgs(filters.Arg("label", dockerLabelRootHash+"="+rootHash(root)), filters.Arg("label", dockerLabelRole+"="+gateNetworkRole))
+	if command != "" {
+		args.Add("label", dockerLabelCommand+"="+command)
+	}
 	networks, err := b.client.NetworkList(ctx, network.ListOptions{Filters: args})
 	if err != nil {
 		return err
 	}
 	for _, n := range networks {
-		if n.Labels[dockerLabelRole] != gateNetworkRole {
-			continue
-		}
-		if !all {
-			// Only remove empty bridges left after the requested command stopped.
-			ins, err := b.client.NetworkInspect(ctx, n.ID, network.InspectOptions{})
-			if err != nil {
-				if cerrdefs.IsNotFound(err) {
-					continue
-				}
-				return err
-			}
-			if len(ins.Containers) > 0 {
-				continue
-			}
-		}
 		if err := b.client.NetworkRemove(ctx, n.ID); err != nil && !cerrdefs.IsNotFound(err) {
 			return err
 		}

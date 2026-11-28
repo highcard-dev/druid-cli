@@ -20,6 +20,7 @@ const readinessRevisionLabel = "druid.gg/readiness-revision"
 const readinessGatedLabel = "druid.gg/readiness-gated"
 
 type servicePhase struct {
+	finite    bool
 	gated     map[string]bool
 	procedure string
 	revision  string
