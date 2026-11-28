@@ -350,17 +350,9 @@ func (sc *Scroll) Validate(strict bool) error {
 		if len(cis.Procedures) == 0 {
 			return fmt.Errorf("command procedures are required")
 		}
-		for index, p := range cis.Procedures {
+		for idx, p := range cis.Procedures {
 			if p == nil {
 				return fmt.Errorf("procedure is required")
-			}
-			if p.Readiness != nil {
-				if cis.Run != RunModePersistent || index != len(cis.Procedures)-1 || p.IsSignal() {
-					return fmt.Errorf("readiness requires the final serving container of a persistent command")
-				}
-				if _, err := p.Readiness.Resolve(p, sc.Ports); err != nil {
-					return fmt.Errorf("command %s: %w", cmd, err)
-				}
 			}
 			if p.Mode != "" {
 				return fmt.Errorf("procedure field mode is unsupported; use type: container or type: signal")
@@ -370,6 +362,14 @@ func (sc *Scroll) Validate(strict bool) error {
 			}
 			if p.Data != nil {
 				return fmt.Errorf("procedure field data is unsupported; use container command fields or type: signal")
+			}
+			if p.Readiness != nil {
+				if cis.Run != RunModePersistent || idx != len(cis.Procedures)-1 || p.IsSignal() {
+					return fmt.Errorf("readiness requires the final serving container of a persistent command")
+				}
+				if _, err := p.Readiness.Resolve(p, sc.Ports); err != nil {
+					return fmt.Errorf("command %s: %w", cmd, err)
+				}
 			}
 			switch p.Kind() {
 			case ProcedureTypeContainer:
