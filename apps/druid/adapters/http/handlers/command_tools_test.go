@@ -98,6 +98,15 @@ func TestCommandToolsRealMCPClient(t *testing.T) {
 		t.Fatal("command credential reached management API without infrastructure authentication")
 	}
 	app := fiber.New(fiber.Config{DisableStartupMessage: true})
+	// Fiber reuses path storage after a request. Overwrite the same buffer
+	// deterministically after a successful publish so retained keys are observable.
+	app.Use(func(c *fiber.Ctx) error {
+		err := c.Next()
+		if strings.HasSuffix(c.Path(), "/publish") {
+			c.Path(strings.Repeat("x", len(c.Path())))
+		}
+		return err
+	})
 	RegisterPublicRoutes(app, RouteHandlers{Server: NewRuntimeServer(NewHealthHandler(), scrolls), Websocket: NewWebsocketHandler()})
 	for _, route := range []struct{ method, path string }{
 		{"GET", "/:id/api/v1/queue"},
@@ -368,5 +377,12 @@ func TestCommandToolsRealMCPClient(t *testing.T) {
 		if response.StatusCode != route.status {
 			t.Fatalf("owner REST %s: %d", route.path, response.StatusCode)
 		}
+	}
+	packages, err := supervisor.UIPackages("tools")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(packages) != 2 || packages[domain.RuntimeUIPackageScopePrivate].URL == "" || packages[domain.RuntimeUIPackageScopePublic].URL == "" {
+		t.Fatalf("published scopes changed after Fiber reused the request path: %v", packages)
 	}
 }
