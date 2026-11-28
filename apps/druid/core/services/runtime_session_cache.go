@@ -1,6 +1,7 @@
 package services
 
 import (
+	"strings"
 	"sync"
 
 	"github.com/highcard-dev/daemon/internal/core/domain"
@@ -13,7 +14,8 @@ func (s *RuntimeSupervisor) lockRuntimeOperation(id string) func() {
 	operation := s.operations[id]
 	if operation == nil {
 		operation = &sync.Mutex{}
-		s.operations[id] = operation
+		// Callers may supply a Fiber route parameter backed by a pooled path.
+		s.operations[strings.Clone(id)] = operation
 	}
 	s.operationsMu.Unlock()
 	operation.Lock()
