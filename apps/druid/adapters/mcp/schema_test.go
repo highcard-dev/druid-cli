@@ -72,7 +72,10 @@ func TestCreateCommandSchemaPreservesNestedTypesForOpenHands(t *testing.T) {
 		t.Fatal("procedures must advertise a nonempty object array")
 	}
 	procedure := procedures.Items
-	for _, field := range []string{"image", "id", "command", "env", "mounts", "expectedPorts", "target", "signal"} {
+	if replicas := procedure.Properties["replicas"]; replicas == nil || replicas.Type != "integer" || replicas.Minimum == nil || *replicas.Minimum != 0 {
+		t.Fatalf("replicas schema = %v, want nonnegative integer", replicas)
+	}
+	for _, field := range []string{"image", "id", "command", "env", "mounts", "expectedPorts", "target", "signal", "replicas"} {
 		if procedure.Properties[field] == nil {
 			t.Fatalf("procedure field %s missing", field)
 		}

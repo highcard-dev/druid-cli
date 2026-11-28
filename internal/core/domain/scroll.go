@@ -3,6 +3,7 @@ package domain
 import (
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
@@ -85,12 +86,29 @@ const (
 	ProcedureTypeSignal    ProcedureType = "signal"
 )
 
+type ReplicaCount int32
+
+// yaml.v2 truncates fractional numbers when decoding directly into an integer.
+func (r *ReplicaCount) UnmarshalYAML(unmarshal func(interface{}) error) error {
+	var raw interface{}
+	if err := unmarshal(&raw); err != nil {
+		return err
+	}
+	n, ok := raw.(int)
+	if !ok || n < 0 || int64(n) > math.MaxInt32 {
+		return fmt.Errorf("replicas must be a nonnegative 32-bit integer")
+	}
+	*r = ReplicaCount(n)
+	return nil
+}
+
 type Procedure struct {
 	RuntimeIdentity *RuntimeCommandIdentity `yaml:"-" json:"-"`
 	Type            ProcedureType           `yaml:"type,omitempty" json:"type,omitempty" jsonschema:"Procedure kind; omitted means container."`
 	Id              *string                 `yaml:"id,omitempty" json:"id,omitempty" jsonschema:"Optional unique procedure identifier, not name. Omission uses command.index."`
 	IgnoreFailure   bool                    `yaml:"ignore_failure" json:"ignore_failure"`
 	Image           string                  `yaml:"image,omitempty" json:"image,omitempty" jsonschema:"Container image, required for container procedures."`
+	Replicas        *ReplicaCount           `yaml:"replicas,omitempty" json:"replicas,omitempty" jsonschema:"Desired StatefulSet pod count on the final container of a persistent command. Defaults to one. Docker supports one."`
 	Command         []string                `yaml:"command,omitempty" json:"command,omitempty" jsonschema:"Executable and arguments as a string array, not a command string. For shell syntax, explicitly invoke sh -c."`
 	WorkingDir      string                  `yaml:"working_dir,omitempty" json:"working_dir,omitempty"`
 	Env             map[string]string       `yaml:"env,omitempty" json:"env,omitempty" jsonschema:"Environment variables as a string-to-string map."`
@@ -336,9 +354,17 @@ func (sc *Scroll) Validate(strict bool) error {
 		if len(cis.Procedures) == 0 {
 			return fmt.Errorf("command procedures are required")
 		}
-		for _, p := range cis.Procedures {
+		for idx, p := range cis.Procedures {
 			if p == nil {
 				return fmt.Errorf("procedure is required")
+			}
+			if p.Replicas != nil {
+				if cis.Run != RunModePersistent || idx != len(cis.Procedures)-1 || !p.IsContainer() {
+					return fmt.Errorf("replicas requires the final container procedure of a persistent command")
+				}
+				if *p.Replicas < 0 {
+					return fmt.Errorf("replicas cannot be negative")
+				}
 			}
 			if p.Mode != "" {
 				return fmt.Errorf("procedure field mode is unsupported; use type: container or type: signal")

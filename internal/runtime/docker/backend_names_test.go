@@ -20,6 +20,18 @@ func TestContainerNameUsesDeploymentCommandAndProcedureIndex(t *testing.T) {
 	}
 }
 
+func TestDockerRejectsUnsupportedReplicasBeforeStartingAnyProcedure(t *testing.T) {
+	for _, replicas := range []domain.ReplicaCount{0, 3} {
+		command := &domain.CommandInstructionSet{Run: domain.RunModePersistent, Procedures: []*domain.Procedure{
+			{Image: "busybox"}, {Image: "busybox", Replicas: &replicas},
+		}}
+		_, err := (&Backend{}).RunCommand(ports.RuntimeCommand{Name: "start", Command: command})
+		if !domain.IsNonRetryableCommandError(err) || !strings.Contains(err.Error(), "replicas") {
+			t.Fatalf("replicas=%d: expected an unsupported Docker setting, got %v", replicas, err)
+		}
+	}
+}
+
 func TestDockerSetupErrorMarksPortConflictNonRetryable(t *testing.T) {
 	for _, message := range []string{
 		"Error response from daemon: ports are not available: listen tcp 0.0.0.0:25565: bind: address already in use",

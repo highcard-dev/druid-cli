@@ -23,6 +23,43 @@ func TestProcedureDefaultsToContainer(t *testing.T) {
 	}
 }
 
+func TestReplicasBelongToTheFinalPersistentContainer(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		run   RunMode
+		count ReplicaCount
+		init  bool
+		valid bool
+	}{
+		{name: "scaled to zero", run: RunModePersistent, valid: true},
+		{name: "scaled up", run: RunModePersistent, count: 3, valid: true},
+		{name: "negative", run: RunModePersistent, count: -1},
+		{name: "finite", run: RunModeOnce, count: 1},
+		{name: "init", run: RunModePersistent, count: 2, init: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			scroll := testScroll(t, &Procedure{Image: "busybox", Replicas: &tc.count})
+			command := scroll.Commands["start"]
+			command.Run = tc.run
+			if tc.init {
+				command.Procedures = append(command.Procedures, &Procedure{Image: "busybox"})
+			}
+			if err := scroll.Validate(false); (err == nil) != tc.valid {
+				t.Fatalf("Validate() = %v, want valid %t", err, tc.valid)
+			}
+		})
+	}
+}
+
+func TestScrollRejectsInvalidYAMLReplicaCount(t *testing.T) {
+	for _, value := range []string{"2.5", "-1", "2147483648", "true"} {
+		source := "commands:\n  api:\n    run: persistent\n    procedures:\n    - image: busybox\n      replicas: " + value
+		if _, err := NewScrollFromBytes("", []byte(source)); err == nil {
+			t.Errorf("accepted invalid replicas: %s", value)
+		}
+	}
+}
+
 func TestPrivateUIPackagePathValidation(t *testing.T) {
 	valid := testScroll(t, &Procedure{Image: "alpine:3.20"})
 	valid.UI = &UIDeclaration{Private: &UIPackageDeclaration{WASM: "private/dist/app.wasm", OpenUI: "private/view.openui"}}

@@ -15,6 +15,11 @@ import (
 )
 
 func (b *Backend) RunCommand(command ports.RuntimeCommand) (*int, error) {
+	for _, procedure := range command.Command.Procedures {
+		if procedure.Replicas != nil && *procedure.Replicas != 1 {
+			return nil, domain.NonRetryableCommand(fmt.Errorf("docker runtime supports only replicas: 1 (command %s requests %d)", command.Name, *procedure.Replicas))
+		}
+	}
 	for idx, procedure := range command.Command.Procedures {
 		procedureName := domain.ProcedureName(command.Name, idx, procedure)
 		env := command.ProcedureEnv[procedureName]
