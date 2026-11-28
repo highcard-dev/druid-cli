@@ -2,7 +2,6 @@ package domain
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -12,6 +11,11 @@ import (
 	"gopkg.in/yaml.v2"
 	yamlv3 "gopkg.in/yaml.v3"
 )
+
+type DeploymentSecretMetadata struct {
+	Keys         []string            `json:"keys"`
+	Declarations []SecretDeclaration `json:"declarations"`
+}
 
 type SecretDeclaration struct {
 	Name        string  `yaml:"name" json:"name"`
@@ -72,18 +76,10 @@ func ResolveDeploymentSecrets(declarations []SecretDeclaration, overrides map[st
 	return out, missing
 }
 
-type DeploymentSecretBinding struct {
-	DeploymentUID string `json:"deployment_uid"`
-	Generation    int64  `json:"generation"`
-	SourceName    string `json:"source_name,omitempty"`
-}
-
-// Only public declarations, command provenance and source metadata belong in
-// the scroll store. The backend separately owns every override value.
+// The backend stores override values separately from runtime metadata.
 type RuntimeSecretState struct {
-	Binding          *DeploymentSecretBinding `json:"binding,omitempty"`
-	Declarations     []SecretDeclaration      `json:"declarations"`
-	ManifestCommands map[string]bool          `json:"manifest_commands,omitempty"`
+	Declarations     []SecretDeclaration `json:"declarations"`
+	ManifestCommands map[string]bool     `json:"manifest_commands,omitempty"`
 }
 
 func (s *RuntimeSecretState) AcceptManifest(file *File) {
@@ -101,19 +97,6 @@ func (s RuntimeSecretState) WithoutCommand(name string) RuntimeSecretState {
 	s.ManifestCommands = maps.Clone(s.ManifestCommands)
 	delete(s.ManifestCommands, name)
 	return s
-}
-
-// MarshalJSON publishes declaration metadata, including a known empty list.
-func (r RuntimeScroll) MarshalJSON() ([]byte, error) {
-	type wire RuntimeScroll
-	var declarations *[]SecretDeclaration
-	if r.Secrets.Declarations != nil && r.InstalledReleaseState == InstalledReleaseReady {
-		declarations = &r.Secrets.Declarations
-	}
-	return json.Marshal(struct {
-		wire
-		Declarations *[]SecretDeclaration `json:"secret_declarations,omitempty"`
-	}{wire(r), declarations})
 }
 
 // Parse the literal metadata before the legacy expansion of host env in Scroll

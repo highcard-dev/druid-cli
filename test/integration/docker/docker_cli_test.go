@@ -59,7 +59,7 @@ func TestDockerBackendCLIComplexLifecycle(t *testing.T) {
 	}
 
 	secretRoute := "/api/v1/scrolls/" + created.ID + "/secrets"
-	first := `{"deployment_uid":"e2e-owner","generation":1,"overrides":{"FIXTURE_KEY":"fixture-initial"}}`
+	first := `{"FIXTURE_KEY":"fixture-initial"}`
 	e2e.UnixJSONRequest(t, socket, http.MethodPut, secretRoute, first, http.StatusNoContent)
 	started := e2e.RunClientJSON[e2e.RuntimeScroll](t, bins, socket, "start", created.ID)
 	if started.Status != "running" {
@@ -75,9 +75,8 @@ func TestDockerBackendCLIComplexLifecycle(t *testing.T) {
 	if env["FIXTURE_KEY"] != "fixture-initial" {
 		t.Fatal("serving container did not receive initial override")
 	}
-	second := `{"deployment_uid":"e2e-owner","generation":2,"overrides":{"FIXTURE_KEY":"fixture-rotated"}}`
+	second := `{"FIXTURE_KEY":"fixture-rotated"}`
 	e2e.UnixJSONRequest(t, socket, http.MethodPut, secretRoute, second, http.StatusNoContent)
-	e2e.UnixJSONRequest(t, socket, http.MethodPut, secretRoute, first, http.StatusConflict)
 	_ = e2e.RunClientJSON[[]e2e.RuntimePortStatus](t, bins, socket, "ports", created.ID)
 	_ = e2e.WaitHTTP(t, fmt.Sprintf("http://127.0.0.1:%d/index.txt", fixture.RoutePort))
 	time.Sleep(500 * time.Millisecond)

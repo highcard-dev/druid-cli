@@ -147,9 +147,17 @@ secrets:
 
 Every container procedure from the installed Scroll receives these names. Adding or replacing a command through the API gives that command an ordinary environment without deployment secrets. A deployment override takes precedence over its default, including an explicitly empty string. A required key without a value blocks new launches and appears by name in the error. Restart the deployment to apply a rotation to serving processes.
 
-The Kubernetes operator calls `PUT /api/v1/scrolls/{id}/secrets` before starting the deployment. It authenticates with its service-account token and sends the source Secret name, the controlling ScrollDeployment UID, and the override generation. The Kubernetes backend reads the values from that Secret.
+Once the runtime record exists, replace the deployment’s overrides through the local daemon:
 
-For standalone Docker, a local client can PUT the override map to the same route over the daemon’s owner-only management socket (`--socket`). Include a stable `deployment_uid`, a `generation` that increases when values change, and the complete `overrides` map. Docker keeps its mode-0600 snapshot outside workload roots. Host administrators can read a container's environment with Docker's inspection API.
+```sh
+druid secrets replace <deployment-id> < overrides.json
+```
+
+The input is a JSON string map such as `{"DATABASE_PASSWORD":"example","LOG_LEVEL":""}`. Each write replaces the map. Sending `{}` clears it. The command reads standard input so values can be piped from a secret manager.
+
+A remote client can send the same map to `PUT /{id}/api/v1/secrets` on the daemon’s public API using the deployment owner’s bearer token over HTTPS. `GET /{id}/api/v1/secrets` returns declarations and the names of configured overrides. Override values are write-only. For local administration, the CLI uses the owner-only daemon management socket.
+
+Kubernetes stores overrides in a daemon-managed Secret owned by the runtime’s PVC and injects override values with `secretKeyRef`. Docker stores the map in a mode-0600 file outside workload roots and injects values as container environment variables. Host administrators can inspect Docker container environments.
 
 ## Documentation
 

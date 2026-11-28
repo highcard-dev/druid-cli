@@ -117,9 +117,6 @@ func (s *RuntimeSupervisor) updateExistingScroll(runtimeScroll *domain.RuntimeSc
 	if err := s.store.UpdateScroll(runtimeScroll); err != nil {
 		return nil, err
 	}
-	if err := reconcileSecretManifest(s.runtimeBackend, runtimeScroll); err != nil {
-		return nil, err
-	}
 	if err := s.publishDeclaredUI(runtimeScroll, scroll); err != nil {
 		return nil, err
 	}

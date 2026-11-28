@@ -169,19 +169,20 @@ func runRuntimeDaemon() error {
 	}
 
 	workloadAuthenticator, _ := runtime.Backend.(ports.RuntimeWorkloadAuthenticator)
-	newManagementApp := func(dockerUnix bool) *fiber.App {
+	newManagementApp := func(unixSocket bool) *fiber.App {
 		app := fiber.New(fiber.Config{DisableStartupMessage: true, ErrorHandler: runtimehandlers.ErrorHandler})
 		app.Use(runtimehandlers.RequestLogger)
-		if dockerUnix {
+		if unixSocket {
 			// Access to this listener already requires the daemon user's OS permissions.
-			app.Put("/api/v1/scrolls/:id/secrets", scrollHandler.SyncDockerDeploymentSecrets)
-		} else {
-			app.Use(workloadIdentityMiddleware(workloadAuthenticator, runtimeAllowUnauthenticatedManagement))
+			app.Put("/api/v1/scrolls/:id/secrets", func(c *fiber.Ctx) error {
+				return scrollHandler.ReplaceDeploymentSecrets(c, c.Params("id"))
+			})
 		}
+		app.Use(workloadIdentityMiddleware(workloadAuthenticator, runtimeAllowUnauthenticatedManagement))
 		runtimehandlers.RegisterManagementRoutes(app, handlers)
 		return app
 	}
-	unixApp := newManagementApp(runtime.Backend.Name() == "docker")
+	unixApp := newManagementApp(true)
 	var tcpApp *fiber.App
 	if runtimeListen != "" {
 		tcpApp = newManagementApp(false)

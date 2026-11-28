@@ -22,6 +22,7 @@ const (
 )
 
 type OpenAPIClient struct {
+	unixSocket string
 	client     *api.ClientWithResponses
 	server     string
 	httpClient *http.Client
@@ -54,7 +55,7 @@ func NewOpenAPIClientForTarget(daemonSocket string, daemonURL string) (*OpenAPIC
 	if err != nil {
 		return nil, err
 	}
-	return &OpenAPIClient{client: client, server: "http://druid", httpClient: httpClient}, nil
+	return &OpenAPIClient{client: client, server: "http://druid", httpClient: httpClient, unixSocket: daemonSocket}, nil
 }
 
 func (c *OpenAPIClient) CreateScroll(ctx context.Context, name string, artifact string, registryCredentials []api.RegistryCredential) (*api.RuntimeScroll, error) {

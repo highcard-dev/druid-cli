@@ -245,7 +245,7 @@ func safeJobDiagnostic(job *batchv1.Job, message string) string {
 	for _, containers := range [][]corev1.Container{spec.InitContainers, spec.Containers} {
 		for _, c := range containers {
 			for _, env := range c.Env {
-				if env.ValueFrom != nil && env.ValueFrom.SecretKeyRef != nil && strings.HasPrefix(env.ValueFrom.SecretKeyRef.Name, "druid-effective-") {
+				if env.ValueFrom != nil && env.ValueFrom.SecretKeyRef != nil && strings.HasPrefix(env.ValueFrom.SecretKeyRef.Name, runtimeSecretPrefix) {
 					return "container with deployment secrets failed"
 				}
 			}

@@ -4,16 +4,23 @@ package integration_test
 
 import (
 	"bytes"
+	"crypto/rand"
+	"crypto/rsa"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
+	"math/big"
 	"net/http"
+	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v4"
 	"github.com/google/uuid"
 	"github.com/highcard-dev/daemon/internal/core/domain"
 	runtimebackend "github.com/highcard-dev/daemon/internal/runtime"
@@ -23,8 +30,7 @@ import (
 )
 
 // Seed installed runtime metadata, then exercise the real host command queue,
-// backend, container / Pod env and replacement paths. Kubernetes requires the
-// operator CRD and an explicitly selected disposable kind or k3d context.
+// backend, container / Pod environment and direct owner API on either runtime.
 func TestDeploymentSecretLifecycleRealRuntime(t *testing.T) {
 	backend := os.Getenv("DRUID_TEST_SECRET_RUNTIME")
 	if backend != "docker" && backend != "kubernetes" {
@@ -35,10 +41,11 @@ func TestDeploymentSecretLifecycleRealRuntime(t *testing.T) {
 	opts := []runtimebackend.Option{runtimebackend.WithDockerConfig(runtimedocker.Config{WorkerImage: "busybox:1.36", Storage: runtimedocker.StorageBind, BindRoot: filepath.Join(state, "roots")})}
 	management := fmt.Sprintf("127.0.0.1:%d", e2e.FreePort(t))
 	public := fmt.Sprintf("127.0.0.1:%d", e2e.FreePort(t))
-	daemonArgs := []string{"--listen", management, "--public-listen", public, "--unsafe-allow-unauthenticated-management", "--unsafe-allow-unauthenticated-public"}
-	var operatorToken string
+	jwksURL, tokenFor := secretOwnerFixture(t)
+	owner := "owner-" + id
+	ownerToken := tokenFor(owner)
+	daemonArgs := []string{"--listen", management, "--public-listen", public, "--auth-jwks-url", jwksURL, "--unsafe-allow-unauthenticated-management"}
 	namespace := "druid-secrets-" + id
-	ownerUID := uuid.NewString()
 	if backend == "kubernetes" {
 		cfg := os.Getenv("KUBECONFIG")
 		if cfg == "" {
@@ -50,13 +57,7 @@ func TestDeploymentSecretLifecycleRealRuntime(t *testing.T) {
 		}
 		e2e.Run(t, "kubectl", "create", "namespace", namespace)
 		t.Cleanup(func() { e2e.Run(t, "kubectl", "delete", "namespace", namespace, "--wait=false") })
-		owner := map[string]any{"apiVersion": "druid.highcard.dev/v1", "kind": "ScrollDeployment", "metadata": map[string]string{"name": id, "namespace": namespace}, "spec": map[string]any{"scroll": map[string]string{"jwksServer": "http://fixture.invalid"}}}
-		applySecretFixture(t, state, owner)
-		ownerUID = strings.TrimSpace(e2e.Run(t, "kubectl", "-n", namespace, "get", "scrolldeployment", id, "-o", "jsonpath={.metadata.uid}"))
-		e2e.Run(t, "kubectl", "-n", namespace, "create", "serviceaccount", "fixture-operator")
-		applySecretFixture(t, state, map[string]any{"apiVersion": "v1", "kind": "Pod", "metadata": map[string]string{"name": "operator", "namespace": namespace}, "spec": map[string]any{"serviceAccountName": "fixture-operator", "containers": []any{map[string]any{"name": "fixture", "image": "busybox:1.36", "command": []string{"sleep", "300"}}}}})
-		operatorToken = strings.TrimSpace(e2e.Run(t, "kubectl", "-n", namespace, "create", "token", "fixture-operator", "--bound-object-kind=Pod", "--bound-object-name=operator", "--audience=druid-cli"))
-		daemonArgs = append(daemonArgs, "--k8s-namespace", namespace, "--k8s-kubeconfig", cfg, "--k8s-pull-image", "busybox:1.36", "--k8s-operator-service-account", namespace+"/fixture-operator")
+		daemonArgs = append(daemonArgs, "--k8s-namespace", namespace, "--k8s-kubeconfig", cfg, "--k8s-pull-image", "busybox:1.36")
 		opts = []runtimebackend.Option{runtimebackend.WithKubernetesConfig(runtimekubernetes.Config{Namespace: namespace, Kubeconfig: cfg, PullImage: "busybox:1.36"})}
 	} else {
 		daemonArgs = append(daemonArgs, "--docker-storage", "bind", "--docker-bind-root", filepath.Join(state, "roots"), "--docker-worker-image", "busybox:1.36")
@@ -97,7 +98,7 @@ commands:
 	if err != nil {
 		t.Fatal(err)
 	}
-	installed := &domain.RuntimeScroll{ID: id, Root: root, ScrollYAML: manifest, ScrollName: id, InstalledReleaseState: domain.InstalledReleaseReady, ArtifactDigest: "fixture-v1"}
+	installed := &domain.RuntimeScroll{ID: id, OwnerID: owner, Root: root, ScrollYAML: manifest, ScrollName: id, InstalledReleaseState: domain.InstalledReleaseReady, ArtifactDigest: "fixture-v1"}
 	installed.Secrets.AcceptManifest(&parsed.File)
 	if err := rt.Store.CreateScroll(installed); err != nil {
 		t.Fatal(err)
@@ -113,43 +114,24 @@ commands:
 		t.Helper()
 		return e2e.UnixJSONRequest(t, socket, http.MethodPost, route+"/commands/"+name+"?sync=true", "", want)
 	}
-	apply := func(generation int64, overrides map[string]string) {
-		t.Helper()
-		binding := domain.DeploymentSecretBinding{DeploymentUID: ownerUID, Generation: generation}
-		if backend == "kubernetes" {
-			binding.SourceName = id + "-user-defined"
-			meta := map[string]any{"name": binding.SourceName, "namespace": namespace, "ownerReferences": []any{map[string]any{"apiVersion": "druid.highcard.dev/v1", "kind": "ScrollDeployment", "name": id, "uid": ownerUID, "controller": true}}, "annotations": map[string]string{"druid.gg/secret-generation": fmt.Sprint(generation)}}
-			// A replace writes the entire Secret, including removed keys.
-			source := map[string]any{"apiVersion": "v1", "kind": "Secret", "metadata": meta, "stringData": overrides}
-			if generation == 1 {
-				applySecretFixture(t, state, source)
-			} else {
-				meta["resourceVersion"] = strings.TrimSpace(e2e.Run(t, "kubectl", "-n", namespace, "get", "secret", binding.SourceName, "-o", "jsonpath={.metadata.resourceVersion}"))
-				p := writeSecretFixture(t, state, source)
-				e2e.Run(t, "kubectl", "replace", "-f", p)
-			}
-			overrides = nil
-		}
-		payload := map[string]any{"deployment_uid": ownerUID, "generation": generation}
-		if backend == "kubernetes" {
-			payload["source_name"] = binding.SourceName
-		} else {
-			payload["overrides"] = overrides
-		}
-		data, err := json.Marshal(payload)
-		if err != nil {
-			t.Fatal(err)
-		}
-		secretHTTP(t, http.MethodPut, "http://"+management+route+"/secrets", "", data, http.StatusForbidden)
-		if backend == "kubernetes" {
-			secretHTTP(t, http.MethodPut, "http://"+management+route+"/secrets", operatorToken, data, http.StatusNoContent)
-		} else {
-			e2e.UnixJSONRequest(t, socket, http.MethodPut, route+"/secrets", string(data), http.StatusNoContent)
-		}
+	ownerRoute := "http://" + public + "/" + id + "/api/v1/secrets"
+	value := []byte(`{"API_KEY":"fixture-one","HIDDEN":"never-injected"}`)
+	secretHTTP(t, http.MethodPut, ownerRoute, "", value, http.StatusUnauthorized)
+	secretHTTP(t, http.MethodPut, ownerRoute, tokenFor("another-owner"), value, http.StatusForbidden)
+	secretHTTP(t, http.MethodPut, "http://"+management+route+"/secrets", "", value, http.StatusForbidden)
+	secretHTTP(t, http.MethodPut, ownerRoute, ownerToken, value, http.StatusNoContent)
+	body := secretHTTP(t, http.MethodGet, ownerRoute, ownerToken, nil, http.StatusOK)
+	var metadata domain.DeploymentSecretMetadata
+	if err := json.Unmarshal(body, &metadata); err != nil || strings.Join(metadata.Keys, ",") != "API_KEY,HIDDEN" || len(metadata.Declarations) != 2 || bytes.Contains(body, []byte("fixture-one")) || bytes.Contains(body, []byte("never-injected")) {
+		t.Fatal("unexpected deployment secret metadata")
 	}
-	apply(1, map[string]string{"API_KEY": "fixture-one", "HIDDEN": "never-injected"})
 	command("check", http.StatusOK)
-	apply(2, map[string]string{"API_KEY": "fixture-two", "LABEL": "", "HIDDEN": "never-injected"})
+	replace := exec.CommandContext(t.Context(), bins.Druid, "--daemon-socket", socket, "secrets", "replace", id)
+	replace.Env = append(os.Environ(), "HOME="+bins.Home)
+	replace.Stdin = strings.NewReader(`{"API_KEY":"fixture-two","LABEL":"","HIDDEN":"never-injected"}`)
+	if out, err := replace.CombinedOutput(); err != nil {
+		t.Fatalf("secrets replace: %s (%v)", out, err)
+	}
 	command("rotated", http.StatusOK)
 	if result := command("fail", http.StatusInternalServerError); strings.Contains(result, "fixture-two") {
 		t.Fatal("runtime diagnostics exposed container output")
@@ -159,9 +141,9 @@ commands:
 	if err != nil {
 		t.Fatal(err)
 	}
-	secretHTTP(t, http.MethodPut, "http://"+public+"/"+id+"/api/v1/scroll/commands/rotated", "", shadow, http.StatusNoContent)
+	secretHTTP(t, http.MethodPut, "http://"+public+"/"+id+"/api/v1/scroll/commands/rotated", ownerToken, shadow, http.StatusNoContent)
 	command("rotated", http.StatusOK)
-	apply(3, map[string]string{})
+	secretHTTP(t, http.MethodPut, ownerRoute, ownerToken, []byte(`{}`), http.StatusNoContent)
 	if result := command("check", http.StatusInternalServerError); !strings.Contains(result, "API_KEY") || strings.Contains(result, "fixture-two") {
 		t.Fatal("missing-key diagnostic must identify only the absent key")
 	}
@@ -184,7 +166,7 @@ func writeSecretFixture(t *testing.T, dir string, object map[string]any) string 
 	return path
 }
 
-func secretHTTP(t *testing.T, method, url, token string, body []byte, want int) {
+func secretHTTP(t *testing.T, method, url, token string, body []byte, want int) []byte {
 	t.Helper()
 	req, err := http.NewRequestWithContext(t.Context(), method, url, bytes.NewReader(body))
 	if err != nil {
@@ -200,8 +182,43 @@ func secretHTTP(t *testing.T, method, url, token string, body []byte, want int) 
 		t.Fatal(err)
 	}
 	defer res.Body.Close()
-	io.Copy(io.Discard, res.Body)
+	data, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if res.StatusCode != want {
 		t.Fatalf("%s %s returned %d, want %d", method, url, res.StatusCode, want)
+	}
+	return data
+}
+
+func secretOwnerFixture(t *testing.T) (string, func(string) string) {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const kid = "fixture-key"
+	jwks := map[string]any{"keys": []map[string]string{{
+		"kty": "RSA", "alg": "RS256", "kid": kid,
+		"n": base64.RawURLEncoding.EncodeToString(key.N.Bytes()),
+		"e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes()),
+	}}}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(jwks); err != nil {
+			t.Error(err)
+		}
+	}))
+	t.Cleanup(server.Close)
+	return server.URL, func(subject string) string {
+		t.Helper()
+		token := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{"sub": subject, "exp": time.Now().Add(time.Hour).Unix()})
+		token.Header["kid"] = kid
+		signed, err := token.SignedString(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return signed
 	}
 }

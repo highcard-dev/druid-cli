@@ -307,9 +307,6 @@ func (s *RuntimeSupervisor) applyMaterializedScroll(runtimeScroll *domain.Runtim
 	if err := s.store.UpdateScroll(runtimeScroll); err != nil {
 		return nil, err
 	}
-	if err := reconcileSecretManifest(s.runtimeBackend, runtimeScroll); err != nil {
-		return nil, err
-	}
 	if err := s.publishDeclaredUI(runtimeScroll, scroll); err != nil {
 		return nil, err
 	}

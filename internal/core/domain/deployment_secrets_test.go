@@ -1,7 +1,6 @@
 package domain
 
 import (
-	"encoding/json"
 	"maps"
 	"strings"
 	"testing"
@@ -25,13 +24,7 @@ func TestSecretDeclarationsStayLiteral(t *testing.T) {
 	if !maps.Equal(yes, map[string]string{"FOO": "", "EMPTY": ""}) || strings.Join(missing, ",") != "REQUIRED" {
 		t.Fatal("incorrect resolution")
 	}
-	var runtime RuntimeScroll
-	runtime.InstalledReleaseState = InstalledReleaseReady
-	runtime.Secrets.AcceptManifest(&scroll.File)
-	data, err := json.Marshal(runtime)
-	if err != nil || !strings.Contains(string(data), `"secret_declarations"`) || strings.Contains(string(data), "private-host-content") {
-		t.Fatal("unexpected manifest metadata")
-	}
+
 }
 func TestRejectInvalidSecretDeclaration(t *testing.T) {
 	for _, list := range []string{"null", "{}", "[null]", "[{name: DRUID_TOKEN}]", "[{name: A-B}]", "[{name: FOO}, {name: FOO}]", "[{name: FOO, default: null}]", "[{name: FOO, default: 42}]", "[{name: FOO, description: true}]", "[{name: FOO, name: BAR}]"} {

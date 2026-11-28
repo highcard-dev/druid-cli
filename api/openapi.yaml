@@ -12,6 +12,8 @@ servers:
     description: Druid CLI API
 
 tags:
+  - name: public-owner
+    description: Public listener routes authenticated with the deployment owner JWT
   - name: scroll
     description: Scroll management and command execution
   - name: queue
@@ -74,18 +76,10 @@ components:
         name: {type: string}
         description: {type: string}
         default: {type: string}
-    SyncDeploymentSecretsRequest:
+    DeploymentSecretOverrides:
       type: object
-      additionalProperties: false
-      required: [deployment_uid, generation]
-      properties:
-        deployment_uid: {type: string, minLength: 1}
-        generation: {type: integer, format: int64, minimum: 0}
-        source_name: {type: string, description: Canonical Kubernetes Secret name in the deployment namespace.}
-        overrides:
-          type: object
-          description: Full replacement accepted only on the owner-only Docker management Unix socket.
-          additionalProperties: {type: string}
+      description: Complete replacement of the deployment's secret overrides. An empty object clears all overrides.
+      additionalProperties: {type: string}
     CreateScrollRequest:
       type: object
       required:
@@ -320,12 +314,6 @@ components:
         - created_at
         - updated_at
       properties:
-        secret_declarations:
-          type: array
-          description: Declaration metadata for the installed release. Includes only public manifest defaults.
-          items:
-            $ref: '#/components/schemas/SecretDeclaration'
-
         id:
           type: string
         owner_id:
@@ -643,10 +631,54 @@ paths:
         '404':
           description: Runtime scroll not found
 
+  /{id}/api/v1/secrets:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      operationId: getOwnerDeploymentSecretMetadata
+      tags: [public-owner]
+      security: [{bearerAuth: []}]
+      summary: List declared secrets and override names for an owned deployment
+      responses:
+        '200':
+          description: Declared metadata and override names
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [declarations, keys]
+                properties:
+                  declarations:
+                    type: array
+                    items: {$ref: '#/components/schemas/SecretDeclaration'}
+                  keys:
+                    type: array
+                    items: {type: string}
+        '401': {description: Owner authentication required}
+        '403': {description: Deployment owner required}
+        '404': {description: Runtime not found}
+    put:
+      operationId: replaceOwnedDeploymentSecrets
+      tags: [public-owner]
+      security: [{bearerAuth: []}]
+      summary: Replace all overrides for an owned deployment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DeploymentSecretOverrides'}
+      responses:
+        '204': {description: Secret overrides replaced}
+        '400': {description: Invalid override map}
+        '401': {description: Owner authentication required}
+        '403': {description: Deployment owner required}
+        '404': {description: Runtime not found}
+
   /api/v1/scrolls/{id}/secrets:
     put:
-      operationId: syncDeploymentSecrets
-      summary: Synchronize deployment secret binding or a private Docker snapshot
+      operationId: replaceDeploymentSecrets
+      summary: Replace secret overrides over the daemon's owner-only Unix socket
+      description: On the public listener, a verified deployment owner can submit the same body to PUT /{id}/api/v1/secrets.
       tags: [runtime, daemon]
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -655,13 +687,12 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/SyncDeploymentSecretsRequest'
+              $ref: '#/components/schemas/DeploymentSecretOverrides'
       responses:
-        '204': {description: Secret state synchronized}
-        '400': {description: Invalid request}
-        '403': {description: Operator or private local transport required}
+        '204': {description: Secret overrides replaced}
+        '400': {description: Invalid override map}
+        '403': {description: Owner-only Unix socket required}
         '404': {description: Runtime not found}
-        '409': {description: Deployment binding or generation changed}
 
   /api/v1/scrolls/{id}/config:
     get:

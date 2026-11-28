@@ -196,9 +196,6 @@ func (s *RuntimeSession) ApplyRestore(materialized *ports.RuntimeMaterialization
 	s.runtimeScroll.LastError = ""
 	s.scrollService = scrollService
 	err = s.store.UpdateScroll(s.runtimeScroll)
-	if err == nil {
-		err = reconcileSecretManifest(s.runtimeBackend, s.runtimeScroll)
-	}
 	s.mu.Unlock()
 	if err == nil && started {
 		s.resetQueueState()

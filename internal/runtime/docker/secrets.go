@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,8 +16,7 @@ import (
 )
 
 type secretSnapshot struct {
-	Binding   domain.DeploymentSecretBinding `json:"binding"`
-	Overrides map[string]string              `json:"overrides"`
+	Overrides map[string]string `json:"overrides"`
 }
 
 func (b *Backend) secretPath(root string) (string, error) {
@@ -29,8 +27,15 @@ func (b *Backend) secretPath(root string) (string, error) {
 	return filepath.Join(b.config.StateDir, "private", "deployment-secrets", fmt.Sprintf("%x.json", digest)), nil
 }
 
-func readSecretSnapshot(path string) (*secretSnapshot, error) {
+func (b *Backend) readSecretOverrides(root string) (map[string]string, error) {
+	path, err := b.secretPath(root)
+	if err != nil {
+		return nil, err
+	}
 	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -38,12 +43,24 @@ func readSecretSnapshot(path string) (*secretSnapshot, error) {
 	if err := json.Unmarshal(data, &snapshot); err != nil || snapshot.Overrides == nil {
 		return nil, errors.New("invalid private deployment secret snapshot")
 	}
-	return &snapshot, nil
+	return snapshot.Overrides, nil
 }
 
-func (b *Backend) SyncDeploymentSecrets(_ context.Context, scroll *domain.RuntimeScroll, binding domain.DeploymentSecretBinding, overrides map[string]string) error {
-	if overrides == nil || binding.SourceName != "" {
-		return ports.ErrInvalidSecretSync
+func (b *Backend) DeploymentSecretKeys(_ context.Context, scroll *domain.RuntimeScroll) ([]string, error) {
+	overrides, err := b.readSecretOverrides(scroll.Root)
+	if err != nil {
+		return nil, err
+	}
+	keys := make([]string, 0, len(overrides))
+	for key := range overrides {
+		keys = append(keys, key)
+	}
+	return keys, nil
+}
+
+func (b *Backend) ReplaceDeploymentSecrets(_ context.Context, scroll *domain.RuntimeScroll, overrides map[string]string) error {
+	if overrides == nil {
+		return ports.ErrInvalidDeploymentSecrets
 	}
 	path, err := b.secretPath(scroll.Root)
 	if err != nil {
@@ -55,26 +72,12 @@ func (b *Backend) SyncDeploymentSecrets(_ context.Context, scroll *domain.Runtim
 			return err
 		}
 	}
-	old, err := readSecretSnapshot(path)
-	if err == nil {
-		if old.Binding.DeploymentUID != binding.DeploymentUID || old.Binding.Generation > binding.Generation {
-			return ports.ErrSecretConflict
-		}
-		if old.Binding.Generation == binding.Generation {
-			if !maps.Equal(old.Overrides, overrides) {
-				return ports.ErrSecretConflict
-			}
-			return nil
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
 	f, err := os.CreateTemp(dir, ".pending-")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(f.Name())
-	if err := json.NewEncoder(f).Encode(secretSnapshot{Binding: binding, Overrides: overrides}); err != nil {
+	if err := json.NewEncoder(f).Encode(secretSnapshot{Overrides: overrides}); err != nil {
 		f.Close()
 		return err
 	}
@@ -100,22 +103,11 @@ func (b *Backend) secretsForProcedure(command ports.RuntimeCommand) (map[string]
 	if len(command.Secrets.Declarations) == 0 {
 		return nil, nil
 	}
-	binding := command.Secrets.Binding
-	if binding == nil {
-		return nil, errors.New("deployment secrets are not synchronized")
-	}
-	path, err := b.secretPath(command.Root)
-	if err != nil {
-		return nil, err
-	}
-	snapshot, err := readSecretSnapshot(path)
+	overrides, err := b.readSecretOverrides(command.Root)
 	if err != nil {
 		return nil, fmt.Errorf("read deployment secret snapshot: %w", err)
 	}
-	if snapshot.Binding.DeploymentUID != binding.DeploymentUID || snapshot.Binding.Generation < binding.Generation {
-		return nil, ports.ErrSecretConflict
-	}
-	resolved, missing := domain.ResolveDeploymentSecrets(command.Secrets.Declarations, snapshot.Overrides)
+	resolved, missing := domain.ResolveDeploymentSecrets(command.Secrets.Declarations, overrides)
 	if len(missing) > 0 {
 		return nil, fmt.Errorf("missing deployment secrets: %s", strings.Join(missing, ", "))
 	}

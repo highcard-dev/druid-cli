@@ -1,51 +1,73 @@
 package docker
 
 import (
-	"errors"
+	"maps"
 	"os"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/highcard-dev/daemon/internal/core/domain"
 	"github.com/highcard-dev/daemon/internal/core/ports"
 )
 
-func TestDockerSecretSnapshotsPersistAndEnforceBinding(t *testing.T) {
-	b := Backend{config: Config{StateDir: t.TempDir()}}
-	binding := domain.DeploymentSecretBinding{DeploymentUID: "owner-a", Generation: 1}
-	scroll := &domain.RuntimeScroll{ID: "same", Root: "docker-volume://one"}
-	sync := func(values map[string]string) error {
-		return b.SyncDeploymentSecrets(t.Context(), scroll, binding, values)
-	}
-	if err := sync(map[string]string{"AUTH": "demo", "EXTRA": "ignore"}); err != nil {
+func TestDockerDeploymentSecrets(t *testing.T) {
+	backend := Backend{config: Config{StateDir: t.TempDir()}}
+	scroll := &domain.RuntimeScroll{ID: "one", Root: "docker-volume://one"}
+	fallback := "default"
+	cmd := ports.RuntimeCommand{Root: scroll.Root, Secrets: domain.RuntimeSecretState{
+		Declarations: []domain.SecretDeclaration{{Name: "AUTH", Default: &fallback}},
+	}}
+	path, err := backend.secretPath(scroll.Root)
+	if err != nil {
 		t.Fatal(err)
 	}
-	binding.Generation = 2
-	if err := sync(map[string]string{"AUTH": ""}); err != nil {
-		t.Fatal(err)
+	check := func(want map[string]string) {
+		t.Helper()
+		fresh := Backend{config: backend.config}
+		got, err := fresh.secretsForProcedure(cmd)
+		if err != nil || !maps.Equal(got, want) {
+			t.Fatalf("resolved overrides differ from expected; error = %v", err)
+		}
 	}
-	if err := sync(map[string]string{"AUTH": "different"}); !errors.Is(err, ports.ErrSecretConflict) {
-		t.Fatal("accepted conflicting snapshot")
+	checkKeys := func(want ...string) {
+		t.Helper()
+		keys, err := backend.DeploymentSecretKeys(t.Context(), scroll)
+		if err != nil {
+			t.Fatal(err)
+		}
+		slices.Sort(keys)
+		if keys == nil || !slices.Equal(keys, want) {
+			t.Fatal("unexpected override key names")
+		}
 	}
-	path, _ := b.secretPath(scroll.Root)
+	replace := func(values map[string]string) {
+		t.Helper()
+		if err := backend.ReplaceDeploymentSecrets(t.Context(), scroll, values); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	checkKeys()
+	check(map[string]string{"AUTH": fallback})
+	replace(map[string]string{"AUTH": "override", "OTHER": "ignored"})
+	checkKeys("AUTH", "OTHER")
+	check(map[string]string{"AUTH": "override"})
 	info, err := os.Stat(path)
 	if err != nil || info.Mode().Perm() != 0600 {
-		t.Fatal("private mode mismatch")
+		t.Fatal("snapshot must have mode 0600")
 	}
-	fresh := Backend{config: b.config}
-	cmd := ports.RuntimeCommand{Root: scroll.Root, Secrets: domain.RuntimeSecretState{Binding: &binding, Declarations: []domain.SecretDeclaration{{Name: "AUTH"}}}}
-	values, err := fresh.secretsForProcedure(cmd)
-	if err != nil || len(values) != 1 || values["AUTH"] != "" {
-		t.Fatal("reloaded snapshot mismatch")
+	replace(map[string]string{"AUTH": ""})
+	checkKeys("AUTH")
+	check(map[string]string{"AUTH": ""})
+	replace(map[string]string{})
+	checkKeys()
+	check(map[string]string{"AUTH": fallback})
+	cmd.Secrets.Declarations = append(cmd.Secrets.Declarations, domain.SecretDeclaration{Name: "REQUIRED"})
+	if _, err := backend.secretsForProcedure(cmd); err == nil || !strings.Contains(err.Error(), "REQUIRED") {
+		t.Fatal("expected missing required key")
 	}
-	binding.Generation = 1
-	if err := sync(map[string]string{}); !errors.Is(err, ports.ErrSecretConflict) {
-		t.Fatal("accepted stale snapshot")
-	}
-	binding.DeploymentUID = "owner-b"
-	if _, err = fresh.secretsForProcedure(cmd); !errors.Is(err, ports.ErrSecretConflict) {
-		t.Fatal("accepted foreign snapshot")
-	}
-	if err := b.removeDeploymentSecrets(scroll.Root); err != nil {
+	if err := backend.removeDeploymentSecrets(scroll.Root); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {

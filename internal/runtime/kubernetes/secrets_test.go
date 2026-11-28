@@ -1,8 +1,11 @@
 package kubernetes
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,99 +17,122 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 )
 
-func TestProjectedDeploymentSecretsRotateWithoutWorkloadChanges(t *testing.T) {
-	const id, namespace = "tenant-a", "games"
-	binding := domain.DeploymentSecretBinding{DeploymentUID: "uid-a", SourceName: id + "-user-defined", Generation: 1}
-	source := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: binding.SourceName, Namespace: namespace, Annotations: map[string]string{secretGeneration: "1"}, OwnerReferences: []metav1.OwnerReference{{APIVersion: "druid.highcard.dev/v1", Kind: "ScrollDeployment", Name: id, UID: "uid-a", Controller: ptrBool(true)}}}, Data: map[string][]byte{"PASSWORD": []byte("sentinel-test-only"), "EXTRA": []byte("unused")}}
-	client := fake.NewSimpleClientset(source)
-	b := NewWithClient(Config{Namespace: namespace}, client)
-	fallback := "default-test-only"
-	cmd := ports.RuntimeCommand{Root: ref(namespace, dataPVCName(id)), ScrollID: id, Name: "serve", ArtifactDigest: "digest-a", Secrets: domain.RuntimeSecretState{Binding: &binding, Declarations: []domain.SecretDeclaration{{Name: "PASSWORD"}, {Name: "PUBLIC", Default: &fallback}}}, Command: &domain.CommandInstructionSet{Procedures: []*domain.Procedure{{Image: "busybox"}, {Image: "busybox"}}}}
-	prepared, err := b.prepareDeploymentSecrets(t.Context(), cmd)
-	if err != nil {
-		t.Fatal(err)
+func TestRuntimeOwnsOverrideSecret(t *testing.T) {
+	ctx := t.Context()
+	const id, ns = "tenant", "games"
+	pvc := pvcSpec(ns, dataPVCName(id), "", "1Gi")
+	pvc.UID = "pvc-uid"
+	foreign := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: id + "-user-defined", Namespace: ns}, Data: map[string][]byte{"UNRELATED": []byte("keep")}}
+	client := fake.NewSimpleClientset(pvc, foreign)
+	b := NewWithClient(Config{Namespace: ns}, client)
+	scroll := &domain.RuntimeScroll{ID: id, Root: ref(ns, pvc.Name)}
+	fallback := "public$(literal)"
+	cmd := ports.RuntimeCommand{
+		Root: scroll.Root, ScrollID: id, Name: "serve",
+		Secrets: domain.RuntimeSecretState{Declarations: []domain.SecretDeclaration{{Name: "PASSWORD", Default: &fallback}}},
+		Command: &domain.CommandInstructionSet{Procedures: []*domain.Procedure{{Image: "init"}, {Image: "server"}}},
 	}
-	sts, err := persistentStatefulSetSpec(namespace, cmd.Root, cmd.Name, "test", prepared.Command, nil, "")
-	if err != nil {
-		t.Fatal(err)
+	containers := func() []corev1.Container {
+		t.Helper()
+		prepared, err := b.prepareDeploymentSecrets(ctx, cmd)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sts, err := persistentStatefulSetSpec(ns, cmd.Root, cmd.Name, "test", prepared.Command, prepared.ProcedureEnv, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return append(sts.Spec.Template.Spec.InitContainers, sts.Spec.Template.Spec.Containers...)
 	}
-	for _, c := range append(sts.Spec.Template.Spec.InitContainers, sts.Spec.Template.Spec.Containers...) {
-		if len(c.Env) != 2 || c.Env[0].ValueFrom.SecretKeyRef.Key != "PASSWORD" {
-			t.Fatalf("incorrect projection refs: %#v", c.Env)
+	checkDefault := func() {
+		t.Helper()
+		for _, c := range containers() {
+			if len(c.Env) != 1 || c.Env[0].Name != "PASSWORD" || c.Env[0].Value != "public$$(literal)" || c.Env[0].ValueFrom != nil {
+				t.Fatal("missing literal manifest default")
+			}
 		}
 	}
-	spec, _ := json.Marshal(sts)
-	if strings.Contains(string(spec), "sentinel-test-only") || strings.Contains(string(spec), fallback) {
-		t.Fatal("literal added to workload spec")
-	}
-	name := prepared.Command.Procedures[0].RuntimeSecretName
-	secret, _ := client.CoreV1().Secrets(namespace).Get(t.Context(), name, metav1.GetOptions{})
-	if len(secret.Data) != 2 || string(secret.Data["PASSWORD"]) != "sentinel-test-only" {
-		t.Fatal("incorrect effective values")
-	}
-	delete(source.Data, "PASSWORD")
-	source.Annotations[secretGeneration] = "2"
-	if _, err = client.CoreV1().Secrets(namespace).Update(t.Context(), source, metav1.UpdateOptions{}); err != nil {
+	checkDefault()
+	objects, err := client.CoreV1().Secrets(ns).List(ctx, metav1.ListOptions{})
+	if err != nil {
 		t.Fatal(err)
 	}
-	runtime := &domain.RuntimeScroll{ID: id, Root: cmd.Root, ArtifactDigest: cmd.ArtifactDigest, Secrets: cmd.Secrets}
-	if err := b.SyncDeploymentSecrets(t.Context(), runtime, binding, nil); !errors.Is(err, ports.ErrSecretConflict) {
-		t.Fatalf("stale source accepted: %v", err)
+	if len(objects.Items) != 1 {
+		t.Fatal("default-only launch created an override Secret")
 	}
-	binding.Generation = 2
-	if err := b.SyncDeploymentSecrets(t.Context(), runtime, binding, nil); err != nil {
+	if keys, err := b.DeploymentSecretKeys(ctx, scroll); err != nil || len(keys) != 0 {
+		t.Fatalf("unconfigured keys = %v, err = %v", keys, err)
+	}
+
+	for _, value := range []string{"sentinel-test-only", ""} {
+		if err := b.ReplaceDeploymentSecrets(ctx, scroll, map[string]string{"PASSWORD": value, "UNUSED": "private"}); err != nil {
+			t.Fatal(err)
+		}
+		keys, err := b.DeploymentSecretKeys(ctx, scroll)
+		slices.Sort(keys)
+		if err != nil || !slices.Equal(keys, []string{"PASSWORD", "UNUSED"}) {
+			t.Fatalf("override keys = %v, err = %v", keys, err)
+		}
+		cs := containers()
+		for _, c := range cs {
+			if len(c.Env) != 1 || c.Env[0].Name != "PASSWORD" || c.Env[0].ValueFrom == nil || c.Env[0].ValueFrom.SecretKeyRef == nil {
+				t.Fatal("missing declared secret key reference")
+			}
+			ref := c.Env[0].ValueFrom.SecretKeyRef
+			if ref.Name != runtimeSecretPrefix+string(pvc.UID) || ref.Key != "PASSWORD" || ref.Optional != nil {
+				t.Fatal("incorrect secret key reference")
+			}
+		}
+		encoded, err := json.Marshal(cs)
+		if err != nil || strings.Contains(string(encoded), "sentinel-test-only") {
+			t.Fatal("override leaked into workload specification")
+		}
+		secret, _, err := b.deploymentSecret(ctx, cmd.Root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := secret.Data["PASSWORD"]; !ok || string(got) != value || !metav1.IsControlledBy(secret, pvc) {
+			t.Fatal("incorrect stored overrides or owner")
+		}
+	}
+	if err := b.ReplaceDeploymentSecrets(ctx, scroll, map[string]string{"INVALID-KEY": "x"}); !errors.Is(err, ports.ErrInvalidDeploymentSecrets) {
+		t.Fatal("invalid replacement accepted")
+	}
+	if err := b.ReplaceDeploymentSecrets(ctx, scroll, map[string]string{}); err != nil {
 		t.Fatal(err)
 	}
-	secret, _ = client.CoreV1().Secrets(namespace).Get(t.Context(), name, metav1.GetOptions{})
-	if _, ok := secret.Data["PASSWORD"]; ok {
-		t.Fatal("stale required key")
+	checkDefault()
+	cmd.Secrets.Declarations = []domain.SecretDeclaration{{Name: "MISSING"}}
+	if _, err := b.prepareDeploymentSecrets(ctx, cmd); err == nil || !strings.Contains(err.Error(), "MISSING") {
+		t.Fatal("accepted missing required declaration")
 	}
-	if _, err := b.prepareDeploymentSecrets(t.Context(), cmd); err == nil {
-		t.Fatal("launched without required key")
-	}
-	binding.DeploymentUID = "other"
-	if err := b.SyncDeploymentSecrets(t.Context(), runtime, binding, nil); !errors.Is(err, ports.ErrSecretConflict) {
-		t.Fatalf("accepted foreign source: %v", err)
-	}
-	if err := b.pruneSecretProjections(t.Context(), cmd.Root, ""); err != nil {
+	if err := b.DeleteRuntime(scroll.Root, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := client.CoreV1().Secrets(namespace).Get(t.Context(), binding.SourceName, metav1.GetOptions{}); err != nil {
-		t.Fatal("removed canonical secret")
+	_, err = client.CoreV1().Secrets(ns).Get(ctx, runtimeSecretPrefix+string(pvc.UID), metav1.GetOptions{})
+	if !apierrors.IsNotFound(err) {
+		t.Fatalf("override Secret remained after delete: %v", err)
+	}
+	stillOwned, err := client.CoreV1().Secrets(ns).Get(ctx, foreign.Name, metav1.GetOptions{})
+	if err != nil || !maps.EqualFunc(stillOwned.Data, foreign.Data, bytes.Equal) {
+		t.Fatal("runtime changed unrelated Secret")
 	}
 }
 
-func TestSecretManifestChangePrunesOnlyUnusedProjections(t *testing.T) {
+func TestRuntimeRejectsForeignOverrideSecret(t *testing.T) {
 	ctx := t.Context()
-	const id, ns = "tenant", "games"
-	dep := &domain.RuntimeScroll{ID: id, Root: ref(ns, dataPVCName(id)), ArtifactDigest: "v1"}
-	binding := &domain.DeploymentSecretBinding{DeploymentUID: "uid", SourceName: id + "-user-defined"}
-	dep.Secrets = domain.RuntimeSecretState{Binding: binding, Declarations: []domain.SecretDeclaration{{Name: "VALUE"}}}
-	source := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: binding.SourceName, OwnerReferences: []metav1.OwnerReference{{APIVersion: "druid.highcard.dev/v1", Kind: "ScrollDeployment", Name: id, UID: "uid", Controller: ptrBool(true)}}}, Data: map[string][]byte{"VALUE": []byte("example")}}
-	client := fake.NewSimpleClientset(source)
-	b := NewWithClient(Config{Namespace: ns}, client)
-	old, _, err := b.projectSecrets(ctx, dep.Root, id, dep.ArtifactDigest, binding, dep.Secrets.Declarations, true)
-	if err != nil {
-		t.Fatal(err)
+	pvc := pvcSpec("games", dataPVCName("tenant"), "", "1Gi")
+	pvc.UID = "pvc-uid"
+	foreign := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: pvc.Namespace, Name: runtimeSecretPrefix + string(pvc.UID)}}
+	b := NewWithClient(Config{Namespace: pvc.Namespace}, fake.NewSimpleClientset(pvc, foreign))
+	scroll := &domain.RuntimeScroll{Root: ref(pvc.Namespace, pvc.Name), ID: "tenant"}
+	if _, err := b.DeploymentSecretKeys(ctx, scroll); err == nil {
+		t.Fatal("read keys from unowned secret")
 	}
-	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "serving", Labels: map[string]string{labelScrollID: dataPVCName(id)}}, Spec: corev1.PodSpec{Containers: []corev1.Container{{Env: []corev1.EnvVar{{ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{LocalObjectReference: corev1.LocalObjectReference{Name: old}, Key: "VALUE"}}}}}}}}
-	if _, err := client.CoreV1().Pods(ns).Create(ctx, pod, metav1.CreateOptions{}); err != nil {
-		t.Fatal(err)
+	if err := b.ReplaceDeploymentSecrets(ctx, scroll, map[string]string{"TOKEN": "new"}); err == nil {
+		t.Fatal("adopted unowned secret")
 	}
-	dep.ArtifactDigest = "v2"
-	if err := b.ReconcileDeploymentSecretManifest(ctx, dep); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := client.CoreV1().Secrets(ns).Get(ctx, old, metav1.GetOptions{}); err != nil {
-		t.Fatal("pruned an active projection")
-	}
-	if err := client.CoreV1().Pods(ns).Delete(ctx, pod.Name, metav1.DeleteOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	if err := b.ReconcileDeploymentSecretManifest(ctx, dep); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := client.CoreV1().Secrets(ns).Get(ctx, old, metav1.GetOptions{}); !apierrors.IsNotFound(err) {
-		t.Fatalf("obsolete projection remains: %v", err)
+	if err := b.removeDeploymentSecrets(ctx, scroll.Root); err == nil {
+		t.Fatal("deleted unowned secret")
 	}
 }

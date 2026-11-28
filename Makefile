@@ -101,9 +101,11 @@ test-integration: test-integration-docker test-integration-kubernetes
 
 test-integration-docker:
 	go test -count=1 -timeout $(INTEGRATION_TIMEOUT) -tags='integration docker' -v ./test/integration/docker
+	DRUID_TEST_SECRET_RUNTIME=docker go test -count=1 -timeout $(INTEGRATION_TIMEOUT) -tags=integration -run '^TestDeploymentSecretLifecycleRealRuntime$$' ./test/integration
 
 test-integration-kubernetes: kind-integration-up
 	go test -count=1 -timeout $(INTEGRATION_TIMEOUT) -tags='integration kubernetes' -v ./test/integration/kubernetes
+	KUBECONFIG="$${KUBECONFIG:-$$HOME/.kube/config}" DRUID_TEST_SECRET_RUNTIME=kubernetes go test -count=1 -timeout $(INTEGRATION_TIMEOUT) -tags=integration -run '^TestDeploymentSecretLifecycleRealRuntime$$' ./test/integration
 
 kind-integration-up:
 	@command -v kind >/dev/null 2>&1 || (echo "Installing kind $(KIND_VERSION)..." && go install sigs.k8s.io/kind@$(KIND_VERSION))
