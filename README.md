@@ -53,6 +53,21 @@ druid describe <id>
 
 For examples, omit `[name]` so each scroll derives its own id from `scroll.yaml`.
 
+### UI package storage
+
+The daemon owns S3 configuration and upload signing for both runtime backends.
+Configure `--ui-s3-bucket`, `--ui-s3-public-base-url`, `--ui-s3-region`,
+`--ui-s3-access-key`, and `--ui-s3-secret-key`. Optional settings are
+`--ui-s3-endpoint`, `--ui-s3-prefix`, and `--ui-s3-session-token`.
+The corresponding environment variables use `DRUID_UI_S3_` followed by
+`BUCKET`, `PUBLIC_BASE_URL`, `REGION`, `ACCESS_KEY`, `SECRET_KEY`, `ENDPOINT`,
+`PREFIX`, or `SESSION_TOKEN`; explicit flags take precedence.
+
+Objects are stored at `<prefix>/<namespace>/<runtime>/<scope>/<request>/app.wasm`.
+The namespace is `docker` for Docker deployments and the deployment's Kubernetes
+namespace for Kubernetes deployments. Runtime backends execute the upload command
+with a short-lived signed URL and never receive the S3 credentials.
+
 ### Dependency based command runner
 
 The way commands are handled is described in the `scroll.yaml` and is similar to how Github Actions work, with support for long-running container commands.

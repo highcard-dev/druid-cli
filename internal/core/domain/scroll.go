@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -71,7 +72,31 @@ type UIDeclaration struct {
 type UIPackageDeclaration struct {
 	BuildCommand string `yaml:"buildcommand,omitempty" json:"buildcommand,omitempty"`
 	WASM         string `yaml:"wasm" json:"wasm"`
-	OpenUI       string `yaml:"openui" json:"openui"`
+}
+
+// Legacy pairs cannot be interpreted as self-contained UI artifacts.
+func (d *UIPackageDeclaration) UnmarshalYAML(unmarshal func(interface{}) error) error {
+	var fields map[string]interface{}
+	if err := unmarshal(&fields); err != nil {
+		return err
+	}
+	if _, legacy := fields["openui"]; legacy {
+		return fmt.Errorf("ui.openui is no longer supported; rebuild with --document and declare only wasm")
+	}
+	type plain UIPackageDeclaration
+	return unmarshal((*plain)(d))
+}
+
+func (d *UIPackageDeclaration) UnmarshalJSON(data []byte) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	if _, legacy := fields["openui"]; legacy {
+		return fmt.Errorf("ui.openui is no longer supported; rebuild with --document and declare only wasm")
+	}
+	type plain UIPackageDeclaration
+	return json.Unmarshal(data, (*plain)(d))
 }
 
 type Scroll struct {
@@ -298,7 +323,7 @@ func (sc *Scroll) Validate(strict bool) error {
 			if declaration.BuildCommand != "" && sc.Commands[declaration.BuildCommand] == nil {
 				return fmt.Errorf("%s ui buildcommand %q is not defined", scope, declaration.BuildCommand)
 			}
-			for extension, uiPath := range map[string]string{".wasm": declaration.WASM, ".openui": declaration.OpenUI} {
+			for extension, uiPath := range map[string]string{".wasm": declaration.WASM} {
 				cleaned := path.Clean(uiPath)
 				if uiPath == "" || path.IsAbs(uiPath) || cleaned != uiPath || cleaned == ".." || strings.HasPrefix(cleaned, "../") {
 					return fmt.Errorf("%s ui package path must be a normalized relative path", scope)

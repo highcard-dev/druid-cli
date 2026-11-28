@@ -24,6 +24,7 @@ type RuntimeSupervisor struct {
 	workloadAPIURL    string
 	store             ports.RuntimeScrollStore
 	manager           *coreservices.RuntimeScrollManager
+	uiPackageStorage  ports.UIPackageStorage
 	runtimeBackend    ports.RuntimeBackendInterface
 	workerCallbacks   *WorkerCallbackManager
 	workerCallbackURL string
@@ -62,6 +63,7 @@ func NewRuntimeSupervisor(
 	manager *coreservices.RuntimeScrollManager,
 	backendFactory ports.RuntimeBackendFactory,
 	workloadAPIURL string,
+	uiPackageStorage ports.UIPackageStorage,
 ) (*RuntimeSupervisor, error) {
 	if workloadAPIURL != "" {
 		parsed, err := url.Parse(workloadAPIURL)
@@ -73,12 +75,13 @@ func NewRuntimeSupervisor(
 		return nil, fmt.Errorf("runtime backend factory is required")
 	}
 	supervisor := &RuntimeSupervisor{
-		workloadAPIURL: strings.TrimRight(workloadAPIURL, "/"),
-		store:          store,
-		manager:        manager,
-		workerTimeout:  20 * time.Minute,
-		sessions:       map[string]*RuntimeSession{},
-		operations:     map[string]*sync.Mutex{},
+		workloadAPIURL:   strings.TrimRight(workloadAPIURL, "/"),
+		uiPackageStorage: uiPackageStorage,
+		store:            store,
+		manager:          manager,
+		workerTimeout:    20 * time.Minute,
+		sessions:         map[string]*RuntimeSession{},
+		operations:       map[string]*sync.Mutex{},
 	}
 	runtimeBackend, err := backendFactory.Create(supervisor)
 	if err != nil {
