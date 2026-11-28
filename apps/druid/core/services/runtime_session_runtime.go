@@ -142,7 +142,7 @@ func (s *RuntimeSession) Backup(ctx context.Context, artifact string, registryCr
 	s.mu.Lock()
 	root := s.runtimeScroll.Root
 	s.mu.Unlock()
-	return s.runtimeBackend.BackupRuntime(ctx, root, artifact, registryCredentials, true)
+	return s.runtimeBackend.BackupRuntime(ctx, root, artifact, registryCredentials)
 }
 
 func (s *RuntimeSession) ApplyRestore(materialized *ports.RuntimeMaterialization) error {

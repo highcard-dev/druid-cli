@@ -171,7 +171,7 @@ func (b *Backend) attachToPod(ctx context.Context, namespace string, podName str
 	return nil
 }
 
-func (b *Backend) Signal(_ string, target string, signal string, root string) error {
+func (b *Backend) signal(root, target, signal string) error {
 	if target == "" {
 		logger.Log().Warn("Ignoring Kubernetes signal with empty target", zap.String("root", root), zap.String("signal", signal))
 		return nil

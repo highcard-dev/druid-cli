@@ -135,7 +135,7 @@ func (b *Backend) observeProcedureStatus(command ports.RuntimeCommand, procedure
 func (b *Backend) runJobProcedure(scrollID string, commandName string, procedureName string, resourceName string, procedure *domain.Procedure, root string, ports []domain.Port, env map[string]string) (*int, error) {
 	if procedure.IsSignal() {
 		logger.Log().Info("Running Kubernetes signal procedure", zap.String("scroll_id", scrollID), zap.String("command", commandName), zap.String("procedure", procedureName), zap.String("target", procedure.Target), zap.String("signal", procedure.Signal))
-		if err := b.Signal(procedureName, procedure.Target, procedure.Signal, root); err != nil {
+		if err := b.signal(root, procedure.Target, procedure.Signal); err != nil {
 			logger.Log().Error("Kubernetes signal procedure failed", zap.String("scroll_id", scrollID), zap.String("command", commandName), zap.String("procedure", procedureName), zap.Error(err))
 			return nil, err
 		}

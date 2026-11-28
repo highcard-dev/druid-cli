@@ -134,14 +134,12 @@ func runtimeLabel(runtimeID string) string {
 	return dnsLabel(runtimeID)
 }
 
-func backupJobSpec(namespace string, jobName string, pvc string, image string, artifact string, imagePullSecret string, registryConfigSecret string, registryPlainHTTP bool, preserveReleaseManifest bool) *batchv1.Job {
+func backupJobSpec(namespace string, jobName string, pvc string, image string, artifact string, imagePullSecret string, registryConfigSecret string, registryPlainHTTP bool) *batchv1.Job {
 	command := []string{"druid", "push", artifact, "/scroll"}
 	if registryConfigSecret != "" {
 		command = []string{"sh", "-c", registryConfigScript, "sh", "push", artifact, "/scroll"}
 	}
-	if preserveReleaseManifest {
-		command = append(command, "--preserve-release-manifest")
-	}
+	command = append(command, "--preserve-release-manifest")
 	job := helperJobSpec(namespace, jobName, pvc, image, command, imagePullSecret, map[string]string{
 		labelComponent: "backup",
 	})

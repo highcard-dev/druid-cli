@@ -42,11 +42,23 @@ func (s *RuntimeSupervisor) PublishUIPackage(id string, scope string, withBuild 
 	return s.publishUIPackages(id, map[domain.RuntimeUIPackageScope]*domain.UIPackageDeclaration{domain.RuntimeUIPackageScope(scope): declaration}, withBuild)
 }
 
-// All declared pairs share one container; references change only after all uploads succeed.
+// All declared artifacts share one container; references change only after all uploads succeed.
 func (s *RuntimeSupervisor) publishUIPackages(id string, declarations map[domain.RuntimeUIPackageScope]*domain.UIPackageDeclaration, withBuild bool) (*domain.RuntimeScroll, error) {
 	runtimeScroll, err := s.store.GetScroll(id)
 	if err != nil {
 		return nil, err
+	}
+	if s.uiPackageStorage == nil {
+		return nil, fmt.Errorf("UI package storage is not configured")
+	}
+	namespace := "docker"
+	if s.runtimeBackend.Name() == "kubernetes" {
+		// Preserve namespace partitioning for existing runtime state and URLs.
+		parts := strings.SplitN(strings.TrimPrefix(runtimeScroll.Root, "k8s://"), "/", 2)
+		if !strings.HasPrefix(runtimeScroll.Root, "k8s://") || len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+			return nil, fmt.Errorf("invalid kubernetes ref %q", runtimeScroll.Root)
+		}
+		namespace = parts[0]
 	}
 	requestID := uuid.NewString()
 	scopes := []domain.RuntimeUIPackageScope{}
@@ -58,21 +70,19 @@ func (s *RuntimeSupervisor) publishUIPackages(id string, declarations map[domain
 	packages := domain.RuntimeUIPackages{}
 	for _, scope := range scopes {
 		declaration := declarations[scope]
-		upload, err := s.runtimeBackend.CreateUIPackageUpload(context.Background(), ports.RuntimeUIPackageUploadAction{
-			RuntimeID: runtimeScroll.ID, RootRef: runtimeScroll.Root, Scope: scope, RequestID: requestID,
+		upload, err := s.uiPackageStorage.CreateUIPackageUpload(context.Background(), ports.RuntimeUIPackageUploadAction{
+			RuntimeID: runtimeScroll.ID, Namespace: namespace, Scope: scope, RequestID: requestID,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("create UI package upload: %w", err)
 		}
-		if upload.UploadURL == "" || upload.DocumentUploadURL == "" || upload.URL == "" {
+		if upload.UploadURL == "" || upload.URL == "" {
 			return nil, fmt.Errorf("UI package upload is incomplete")
 		}
 		prefix := "DRUID_UI_" + strings.ToUpper(string(scope)) + "_"
 		env[prefix+"SOURCE"] = declaration.WASM
-		env[prefix+"DOCUMENT_SOURCE"] = declaration.OpenUI
 		env[prefix+"UPLOAD_URL"] = upload.UploadURL
-		env[prefix+"DOCUMENT_UPLOAD_URL"] = upload.DocumentUploadURL
-		packages[scope] = domain.RuntimeUIPackage{URL: upload.URL, Path: declaration.WASM, OpenUIURL: strings.TrimSuffix(upload.URL, ".wasm") + ".openui", OpenUIPath: declaration.OpenUI, UpdatedAt: time.Now().UTC()}
+		packages[scope] = domain.RuntimeUIPackage{URL: upload.URL, Path: declaration.WASM, UpdatedAt: time.Now().UTC()}
 	}
 	commandName := "ui_publish_" + strings.ReplaceAll(requestID, "-", "")[:12]
 	command := uiPublishCommand(scopes)
@@ -100,7 +110,7 @@ func (s *RuntimeSupervisor) publishUIPackages(id string, declarations map[domain
 	if err := session.AddTempItemWithWaitEnv(commandName, map[string]map[string]string{procedureName: env}); err != nil {
 		return nil, err
 	}
-	// Persist through the live session so subsequent status/command writes retain the pair.
+	// Persist through the live session so subsequent status/command writes retain the artifact.
 	session.mu.Lock()
 	previous := session.runtimeScroll.UIPackages
 	updated := domain.RuntimeUIPackages{}
@@ -130,15 +140,9 @@ func uiPublishCommand(scopes []domain.RuntimeUIPackageScope) *domain.CommandInst
 		fmt.Fprintf(&checks, `
 case "$(printenv %[1]sSOURCE)" in %[2]s/*.wasm) ;; *) echo "invalid UI package path" >&2; exit 1;; esac
 test -s "$(printenv %[1]sSOURCE)"
-test -s "$(printenv %[1]sDOCUMENT_SOURCE)"
 test -n "$(printenv %[1]sUPLOAD_URL)"
-test -n "$(printenv %[1]sDOCUMENT_UPLOAD_URL)"
 `, prefix, scope)
 		fmt.Fprintf(&uploads, `
-curl --fail-with-body --silent --show-error --request PUT --upload-file "$(printenv %[1]sDOCUMENT_SOURCE)" \
-  --header "Content-Type: text/plain; charset=utf-8" \
-  --header "Cache-Control: public, max-age=31536000, immutable" \
-  "$(printenv %[1]sDOCUMENT_UPLOAD_URL)"
 curl --fail-with-body --silent --show-error --request PUT --upload-file "$(printenv %[1]sSOURCE)" \
   --header "Content-Type: application/wasm" \
   --header "Cache-Control: public, max-age=31536000, immutable" \

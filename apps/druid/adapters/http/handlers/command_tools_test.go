@@ -24,7 +24,6 @@ type toolRouteBackend struct {
 	ports.RuntimeBackendInterface
 	credentials sync.Map
 	logs        string
-	uploadError error
 }
 
 func (b *toolRouteBackend) PrepareCommandIdentity(context.Context, string) error {
@@ -38,11 +37,16 @@ func (b *toolRouteBackend) AuthenticateCommandIdentity(_ context.Context, token 
 }
 func (b *toolRouteBackend) Name() string                                  { return "fixture" }
 func (b *toolRouteBackend) RunCommand(ports.RuntimeCommand) (*int, error) { return nil, nil }
-func (b *toolRouteBackend) CreateUIPackageUpload(_ context.Context, action ports.RuntimeUIPackageUploadAction) (ports.RuntimeUIPackageUpload, error) {
+
+type toolRouteUIPackageStorage struct {
+	uploadError error
+}
+
+func (b *toolRouteUIPackageStorage) CreateUIPackageUpload(_ context.Context, action ports.RuntimeUIPackageUploadAction) (ports.RuntimeUIPackageUpload, error) {
 	if b.uploadError != nil {
 		return ports.RuntimeUIPackageUpload{}, b.uploadError
 	}
-	return ports.RuntimeUIPackageUpload{UploadURL: "http://upload-private/wasm", DocumentUploadURL: "http://upload-private/document", URL: "http://packages/" + string(action.Scope) + "/app.wasm"}, nil
+	return ports.RuntimeUIPackageUpload{UploadURL: "http://upload-private/wasm", URL: "http://packages/" + string(action.Scope) + "/app.wasm"}, nil
 }
 func (b *toolRouteBackend) StopCommand(string, string) error { return nil }
 func (b *toolRouteBackend) ExpectedPorts(string, map[string]*domain.CommandInstructionSet, []domain.Port) ([]domain.RuntimePortStatus, error) {
@@ -72,14 +76,15 @@ func TestCommandToolsRealMCPClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runtime := &domain.RuntimeScroll{ID: "tools", Root: t.TempDir(), ScrollName: "tools", ScrollYAML: "name: tools\ndesc: Tools fixture\nversion: 0.1.0\napp_version: 1.0\nui:\n  private: {buildcommand: ui_build, wasm: private/dist/app.wasm, openui: private/view.openui}\n  public: {buildcommand: ui_build, wasm: public/dist/app.wasm, openui: public/view.openui}\ncommands:\n  ui_build:\n    procedures:\n      - image: busybox\n        command: [true]\n  agent:\n    run: persistent\n    identity:\n      permissions: [commands:list, commands:create, queue:read, ui:publish]\n    procedures:\n      - image: busybox\n        env: {SECRET: must-not-leak}\n"}
+	runtime := &domain.RuntimeScroll{ID: "tools", Root: t.TempDir(), ScrollName: "tools", ScrollYAML: "name: tools\ndesc: Tools fixture\nversion: 0.1.0\napp_version: 1.0\nui:\n  private: {buildcommand: ui_build, wasm: private/dist/app.wasm}\n  public: {buildcommand: ui_build, wasm: public/dist/app.wasm}\ncommands:\n  ui_build:\n    procedures:\n      - image: busybox\n        command: [true]\n  agent:\n    run: persistent\n    identity:\n      permissions: [commands:list, commands:create, queue:read, ui:publish]\n    procedures:\n      - image: busybox\n        env: {SECRET: must-not-leak}\n"}
 	runtime.Procedures = domain.ProcedureStatusMap{"agent": {"agent.0": {Status: domain.ScrollLockStatusRunning}}}
 	if err := store.CreateScroll(runtime); err != nil {
 		t.Fatal(err)
 	}
+	storage := &toolRouteUIPackageStorage{}
 	backend := &toolRouteBackend{}
 	backend.credentials.Store(token, workloadidentity.Identity{DeploymentID: "tools", Permissions: []string{"commands:list", "commands:create", "commands:remove", "queue:read", "ui:publish", "logs:read"}})
-	supervisor, err := appservices.NewRuntimeSupervisor(store, coreservices.NewRuntimeScrollManager(store), ports.RuntimeBackendFactoryFunc(func(ports.ProcedureStatusObserver) (ports.RuntimeBackendInterface, error) { return backend, nil }), "")
+	supervisor, err := appservices.NewRuntimeSupervisor(store, coreservices.NewRuntimeScrollManager(store), ports.RuntimeBackendFactoryFunc(func(ports.ProcedureStatusObserver) (ports.RuntimeBackendInterface, error) { return backend, nil }), "", storage)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +195,7 @@ func TestCommandToolsRealMCPClient(t *testing.T) {
 			{"publish_ui", map[string]any{"scope": "private"}, true},
 		} {
 			if test.failure {
-				backend.uploadError = &appservices.ToolError{Status: 400, Message: "upstream error " + jwt}
+				storage.uploadError = &appservices.ToolError{Status: 400, Message: "upstream error " + jwt}
 			}
 			result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: test.tool, Arguments: test.arguments})
 			if err != nil || result.IsError != test.failure || len(result.Content) != 1 {
@@ -200,7 +205,7 @@ func TestCommandToolsRealMCPClient(t *testing.T) {
 			if strings.Contains(text, jwt) || !strings.Contains(text, "[REDACTED]") {
 				t.Fatalf("%s did not sanitize workload content", test.tool)
 			}
-			backend.uploadError = nil
+			storage.uploadError = nil
 		}
 	})
 	publication, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "publish_ui", Arguments: map[string]any{"scope": "private", "with_build": true}})

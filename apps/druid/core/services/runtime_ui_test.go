@@ -1,7 +1,9 @@
 package services
 
 import (
+	"context"
 	"errors"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,10 +14,98 @@ import (
 	"github.com/highcard-dev/daemon/internal/core/domain"
 	"github.com/highcard-dev/daemon/internal/core/ports"
 	coreservices "github.com/highcard-dev/daemon/internal/core/services"
+	"github.com/highcard-dev/daemon/internal/uipackage"
 )
 
+type uiNamespaceBackend struct {
+	*fakeWorkerBackend
+	name string
+}
+
+func (b *uiNamespaceBackend) Name() string { return b.name }
+
+func (b *uiNamespaceBackend) Create(observer ports.ProcedureStatusObserver) (ports.RuntimeBackendInterface, error) {
+	b.procedureStatusObserver = observer
+	return b, nil
+}
+
+func TestPublishUsesSharedStorageForBothRuntimes(t *testing.T) {
+	for _, test := range []struct{ name, backend, root, namespace string }{
+		{"docker volume", "docker", "docker-volume://druid-runtime", "docker"},
+		{"docker bind", "docker", "docker-bind:///data/runtime", "docker"},
+		{"kubernetes tenant a", "kubernetes", "k8s://tenant-a/druid-runtime-data", "tenant-a"},
+		{"kubernetes tenant b", "kubernetes", "k8s://tenant-b/druid-runtime-data", "tenant-b"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			store := newTestStateStore(t)
+			if err := store.CreateScroll(&domain.RuntimeScroll{ID: "runtime", Root: test.root, ScrollName: "cached", ScrollYAML: uiScrollYAML()}); err != nil {
+				t.Fatal(err)
+			}
+			var uploadPath string
+			backend := &uiNamespaceBackend{fakeWorkerBackend: &fakeWorkerBackend{runCommand: func(command ports.RuntimeCommand) (*int, error) {
+				procedure := domain.ProcedureName(command.Name, 0, command.Command.Procedures[0])
+				parsed, err := url.Parse(command.ProcedureEnv[procedure]["DRUID_UI_PRIVATE_UPLOAD_URL"])
+				if err != nil {
+					t.Fatal(err)
+				}
+				uploadPath = parsed.Path
+				return nil, nil
+			}}, name: test.backend}
+			storage := uipackage.NewStorage(uipackage.Config{
+				S3Config:      uipackage.S3Config{Bucket: "ui", Region: "us-east-1", Endpoint: "http://s3.example.test", AccessKey: "access", SecretKey: "secret", KeyPrefix: "packages"},
+				PublicBaseURL: "https://cdn.example.test",
+			})
+			supervisor, err := NewRuntimeSupervisor(store, coreservices.NewRuntimeScrollManager(store), backend, "", storage)
+			if err != nil {
+				t.Fatal(err)
+			}
+			updated, err := supervisor.PublishUIPackage("runtime", "private", false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.HasPrefix(uploadPath, "/ui/packages/"+test.namespace+"/runtime/private/") || !strings.HasSuffix(uploadPath, "/app.wasm") {
+				t.Fatalf("upload used wrong storage partition: %q", uploadPath)
+			}
+			if got := updated.UIPackages[domain.RuntimeUIPackageScopePrivate].URL; got != "https://cdn.example.test"+strings.TrimPrefix(uploadPath, "/ui") {
+				t.Fatalf("persisted URL does not match uploaded object: %q", got)
+			}
+		})
+	}
+}
+
+type failingUIPackageStorage struct{}
+
+func (failingUIPackageStorage) CreateUIPackageUpload(context.Context, ports.RuntimeUIPackageUploadAction) (ports.RuntimeUIPackageUpload, error) {
+	return ports.RuntimeUIPackageUpload{}, errors.New("signing failed")
+}
+
+func TestPublishStorageFailureLeavesRuntimeUntouched(t *testing.T) {
+	for _, storage := range []ports.UIPackageStorage{nil, failingUIPackageStorage{}} {
+		store := newTestStateStore(t)
+		previous := domain.RuntimeUIPackage{URL: "https://cdn.example.test/previous.wasm"}
+		if err := store.CreateScroll(&domain.RuntimeScroll{ID: "runtime", Root: "docker-volume://runtime", ScrollName: "cached", ScrollYAML: uiScrollYAML(), UIPackages: domain.RuntimeUIPackages{domain.RuntimeUIPackageScopePrivate: previous}}); err != nil {
+			t.Fatal(err)
+		}
+		backend := &fakeWorkerBackend{runCommand: func(ports.RuntimeCommand) (*int, error) {
+			t.Fatal("storage failure started a runtime command")
+			return nil, nil
+		}}
+		supervisor, err := NewRuntimeSupervisor(store, coreservices.NewRuntimeScrollManager(store), backend, "", storage)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := supervisor.PublishUIPackage("runtime", "private", false); err == nil {
+			t.Fatal("storage failure was ignored")
+		}
+		current, err := store.GetScroll("runtime")
+		if err != nil || current.UIPackages[domain.RuntimeUIPackageScopePrivate] != previous {
+			t.Fatal("storage failure changed the active package")
+		}
+	}
+}
+
 func uiScrollYAML() string {
-	return cachedScrollYAML("") + "ui:\n  private:\n    wasm: private/dist/app.wasm\n    openui: private/templates/view.openui\n  public:\n    wasm: public/dist/app.wasm\n    openui: public/templates/view.openui\n"
+	return cachedScrollYAML("") + "ui:\n  private:\n    wasm: private/dist/app.wasm\n  public:\n    wasm: public/dist/app.wasm\n"
 }
 
 func TestPublishWithBuildUsesFreshDependency(t *testing.T) {
@@ -95,12 +185,10 @@ func TestPublishUIPackageRunsOneShotCommandWithEphemeralURL(t *testing.T) {
 	}
 	procedure := domain.ProcedureName(command.Name, 0, command.Command.Procedures[0])
 	values := command.ProcedureEnv[procedure]
-	if values["DRUID_UI_PRIVATE_DOCUMENT_SOURCE"] != "private/templates/view.openui" || updated.UIPackages[domain.RuntimeUIPackageScopePrivate].OpenUIURL == "" {
-		t.Fatal("explicit document path or URL missing")
-	}
-	if values["DRUID_UI_PRIVATE_SOURCE"] != "private/dist/app.wasm" || values["DRUID_UI_PRIVATE_UPLOAD_URL"] == "" || values["DRUID_UI_PRIVATE_DOCUMENT_UPLOAD_URL"] == "" {
+	if values["DRUID_UI_PRIVATE_SOURCE"] != "private/dist/app.wasm" || values["DRUID_UI_PRIVATE_UPLOAD_URL"] == "" {
 		t.Fatalf("procedure env = %#v", values)
 	}
+
 	script := command.Command.Procedures[0].Command[len(command.Command.Procedures[0].Command)-1]
 	if !strings.Contains(script, "$(printenv DRUID_UI_PRIVATE_SOURCE)") || !strings.Contains(script, "$(printenv DRUID_UI_PRIVATE_UPLOAD_URL)") {
 		t.Fatalf("publish command lost request-scoped environment references: %q", script)
@@ -120,7 +208,7 @@ func TestPublishUIPackageFailureKeepsPreviousPackage(t *testing.T) {
 		t.Fatal(err)
 	}
 	backend := &fakeWorkerBackend{runCommand: func(ports.RuntimeCommand) (*int, error) {
-		return nil, errors.New("document upload failed")
+		return nil, errors.New("artifact upload failed")
 	}}
 	supervisor := newRuntimeSupervisorForTest(t, store, coreservices.NewRuntimeScrollManager(store), backend)
 	if _, err := supervisor.PublishUIPackage("ui-scroll", "private", false); err == nil {
@@ -135,41 +223,28 @@ func TestPublishUIPackageFailureKeepsPreviousPackage(t *testing.T) {
 	}
 }
 
-func TestUIPublishRequiresBothAssetsAndStopsOnUploadFailure(t *testing.T) {
+func TestUIPublishRequiresArtifactAndStopsOnUploadFailure(t *testing.T) {
 	for _, test := range []struct {
-		name        string
-		document    bool
-		fail        bool
-		wantErr     bool
-		wantUploads int
+		name                 string
+		present, empty, fail bool
+		uploads              int
 	}{
-		{"missing document", false, false, true, 0},
-		{"missing wasm", true, false, true, 0},
-		{"empty wasm", true, false, true, 0},
-		{"empty document", true, false, true, 0},
-		{"document upload fails", true, true, true, 1},
-		{"complete package", true, false, false, 2},
+		{"missing", false, false, false, 0},
+		{"empty", true, true, false, 0},
+		{"upload failure", true, false, true, 1},
+		{"complete", true, false, false, 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			dir := t.TempDir()
 			if err := os.Mkdir(filepath.Join(dir, "private"), 0755); err != nil {
 				t.Fatal(err)
 			}
-			if test.name != "missing wasm" {
+			if test.present {
 				data := []byte("wasm")
-				if test.name == "empty wasm" {
+				if test.empty {
 					data = nil
 				}
 				if err := os.WriteFile(filepath.Join(dir, "private", "app.wasm"), data, 0644); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if test.document {
-				data := []byte("root = Text(\"Test\")")
-				if test.name == "empty document" {
-					data = nil
-				}
-				if err := os.WriteFile(filepath.Join(dir, "private", "app.openui"), data, 0644); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -181,24 +256,20 @@ func TestUIPublishRequiresBothAssetsAndStopsOnUploadFailure(t *testing.T) {
 				t.Fatal(err)
 			}
 			args := uiPublishCommand([]domain.RuntimeUIPackageScope{domain.RuntimeUIPackageScopePrivate}).Procedures[0].Command[1:]
-			// Stored Scrolls expand environment variables before a worker sees the
-			// command. Request-scoped values must survive that round trip.
 			args[1] = os.ExpandEnv(args[1])
 			command := exec.Command("sh", args...)
 			command.Dir = dir
 			log := filepath.Join(dir, "uploads")
 			command.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "UPLOAD_LOG="+log,
-				"DRUID_UI_PRIVATE_SOURCE=private/app.wasm", "DRUID_UI_PRIVATE_DOCUMENT_SOURCE=private/app.openui", "DRUID_UI_PRIVATE_UPLOAD_URL=http://uploads/app.wasm", "DRUID_UI_PRIVATE_DOCUMENT_UPLOAD_URL=http://uploads/app.openui")
+				"DRUID_UI_PRIVATE_SOURCE=private/app.wasm", "DRUID_UI_PRIVATE_UPLOAD_URL=http://uploads/app.wasm")
 			output, err := command.CombinedOutput()
-			if (err != nil) != test.wantErr {
+			wantErr := !test.present || test.empty || test.fail
+			if (err != nil) != wantErr {
 				t.Fatalf("error = %v, output = %s", err, output)
 			}
 			data, _ := os.ReadFile(log)
-			if got := strings.Count(string(data), "--upload-file"); got != test.wantUploads {
-				t.Fatalf("uploads = %d, want %d", got, test.wantUploads)
-			}
-			if test.wantUploads == 2 && !strings.Contains(string(data), "app.openui") {
-				t.Fatal("missing document upload")
+			if got := strings.Count(string(data), "--upload-file"); got != test.uploads {
+				t.Fatalf("uploads=%d want=%d", got, test.uploads)
 			}
 		})
 	}
@@ -218,7 +289,7 @@ func TestDeclaredUIPackagesShareOneCommandAndRetainReferencesOnFailure(t *testin
 			}
 			paths := map[domain.RuntimeUIPackageScope]*domain.UIPackageDeclaration{}
 			for _, scope := range scopes {
-				paths[scope] = &domain.UIPackageDeclaration{WASM: string(scope) + "/dist/app.wasm", OpenUI: string(scope) + "/view.openui"}
+				paths[scope] = &domain.UIPackageDeclaration{WASM: string(scope) + "/dist/app.wasm"}
 			}
 			runs := 0
 			backend := &fakeWorkerBackend{runCommand: func(command ports.RuntimeCommand) (*int, error) {
@@ -260,12 +331,12 @@ func TestDeclaredUIPackagesShareOneCommandAndRetainReferencesOnFailure(t *testin
 	}
 }
 
-func TestCombinedUploadChecksPublicPairBeforeAnyUpload(t *testing.T) {
+func TestCombinedUploadChecksPublicArtifactBeforeAnyUpload(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.Mkdir(filepath.Join(dir, "private"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"app.wasm", "app.openui"} {
+	for _, name := range []string{"app.wasm"} {
 		if err := os.WriteFile(filepath.Join(dir, "private", name), []byte("fixture"), 0644); err != nil {
 			t.Fatal(err)
 		}
@@ -280,12 +351,12 @@ func TestCombinedUploadChecksPublicPairBeforeAnyUpload(t *testing.T) {
 	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "UPLOAD_LOG="+log)
 	for _, scope := range []string{"PRIVATE", "PUBLIC"} {
 		prefix := "DRUID_UI_" + scope + "_"
-		cmd.Env = append(cmd.Env, prefix+"SOURCE="+strings.ToLower(scope)+"/app.wasm", prefix+"DOCUMENT_SOURCE="+strings.ToLower(scope)+"/app.openui", prefix+"UPLOAD_URL=http://upload", prefix+"DOCUMENT_UPLOAD_URL=http://upload/document")
+		cmd.Env = append(cmd.Env, prefix+"SOURCE="+strings.ToLower(scope)+"/app.wasm", prefix+"UPLOAD_URL=http://upload")
 	}
 	if err := cmd.Run(); err == nil {
 		t.Fatal("missing public files accepted")
 	}
 	if _, err := os.Stat(log); !os.IsNotExist(err) {
-		t.Fatal("uploaded private files before validating public pair")
+		t.Fatal("uploaded private files before validating public artifact")
 	}
 }
