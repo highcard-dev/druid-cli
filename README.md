@@ -147,7 +147,9 @@ secrets:
 
 Every container procedure from the installed Scroll receives these names. Adding or replacing a command through the API gives that command an ordinary environment without deployment secrets. A deployment override takes precedence over its default, including an explicitly empty string. A required key without a value blocks new launches and appears by name in the error. Restart the deployment to apply a rotation to serving processes.
 
-The platform operator synchronizes `PUT /api/v1/scrolls/{id}/secrets` before starting the deployment. Kubernetes accepts a verified operator identity and receives the source Secret name, the controlling ScrollDeployment UID and the override generation. For Docker, point the operator’s `DRUID_RUNTIME_URL` at the daemon’s existing management socket (for example, `unix:///run/druid/runtime.sock` with daemon flag `--socket /run/druid/runtime.sock`). The operator uses that owner-only socket for both management and secret writes. Docker keeps its mode-0600 snapshot outside workload roots. Host administrators can read a container's environment with Docker's inspection API.
+The Kubernetes operator calls `PUT /api/v1/scrolls/{id}/secrets` before starting the deployment. It authenticates with its service-account token and sends the source Secret name, the controlling ScrollDeployment UID, and the override generation. The Kubernetes backend reads the values from that Secret.
+
+For standalone Docker, a local client can PUT the override map to the same route over the daemon’s owner-only management socket (`--socket`). Include a stable `deployment_uid`, a `generation` that increases when values change, and the complete `overrides` map. Docker keeps its mode-0600 snapshot outside workload roots. Host administrators can read a container's environment with Docker's inspection API.
 
 ## Documentation
 
