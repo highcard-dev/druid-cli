@@ -34,7 +34,10 @@ type Chunks struct {
 	Chunks     []*Chunks `yaml:"chunks,omitempty" json:"chunks,omitempty"`
 }
 
+const PrivatePort = "private"
+
 type Port struct {
+	Visibility  string `yaml:"visibility,omitempty" json:"visibility,omitempty" jsonschema:"enum=public,enum=private,description=Public by default. Private ports require a fixed local port."`
 	Port        int    `yaml:"port" json:"port"`
 	Protocol    string `yaml:"protocol" json:"protocol"`
 	Name        string `yaml:"name" json:"name"`
@@ -341,6 +344,15 @@ func (sc *Scroll) Validate(strict bool) error {
 	ids := make(map[string]bool)
 	portsByName := make(map[string]bool, len(sc.Ports))
 	for _, port := range sc.Ports {
+		switch port.Visibility {
+		case "", "public":
+		case PrivatePort:
+			if port.Port < 1 || port.Port > 65535 {
+				return fmt.Errorf("private port %s requires a fixed port between 1 and 65535", port.Name)
+			}
+		default:
+			return fmt.Errorf("unsupported visibility %q for port %s", port.Visibility, port.Name)
+		}
 		protocol := strings.ToLower(strings.TrimSpace(port.Protocol))
 		if port.Port == 0 && (protocol == "http" || protocol == "https") {
 			return fmt.Errorf("port %s uses %s and requires a fixed port", port.Name, protocol)

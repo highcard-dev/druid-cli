@@ -9,10 +9,11 @@ import (
 )
 
 type RuntimeEnvContext struct {
-	ScrollID   string
-	ScrollName string
-	Backend    string
-	Routing    []domain.RuntimeRouteAssignment
+	InternalHosts map[string]string
+	ScrollID      string
+	ScrollName    string
+	Backend       string
+	Routing       []domain.RuntimeRouteAssignment
 }
 
 func BuildRuntimeProcedureEnv(file *domain.File, commandName string, command *domain.CommandInstructionSet, context RuntimeEnvContext) (map[string]map[string]string, error) {
@@ -61,7 +62,9 @@ func runtimeEnv(file *domain.File, context RuntimeEnvContext) (map[string]string
 
 	seen := map[string]string{}
 	portProtocols := map[string]string{}
+	needsPublicRouting := len(file.Ports) == 0
 	for _, port := range file.Ports {
+		needsPublicRouting = needsPublicRouting || port.Visibility != domain.PrivatePort
 		suffix := envSuffix(port.Name)
 		if suffix == "" {
 			return nil, fmt.Errorf("port name is required for runtime env")
@@ -70,6 +73,9 @@ func runtimeEnv(file *domain.File, context RuntimeEnvContext) (map[string]string
 			return nil, fmt.Errorf("port names %q and %q normalize to the same env name", previous, port.Name)
 		}
 		seen[suffix] = port.Name
+		if host := context.InternalHosts[port.Name]; host != "" {
+			env["DRUID_PORT_"+suffix+"_INTERNAL_HOST"] = host
+		}
 		env["DRUID_PORT_"+suffix] = strconv.Itoa(port.Port)
 		env["DRUID_PORT_"+suffix+"_1"] = strconv.Itoa(port.Port)
 		if port.Protocol != "" {
@@ -79,7 +85,9 @@ func runtimeEnv(file *domain.File, context RuntimeEnvContext) (map[string]string
 	}
 
 	if len(context.Routing) == 0 {
-		env["DRUID_IP_WAIT"] = "true"
+		if needsPublicRouting {
+			env["DRUID_IP_WAIT"] = "true"
+		}
 		return env, nil
 	}
 	for _, assignment := range context.Routing {

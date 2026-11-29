@@ -208,6 +208,20 @@ func testScroll(t *testing.T, procedure *Procedure) *Scroll {
 	}
 }
 
+func TestPortVisibility(t *testing.T) {
+	for _, tc := range []struct {
+		visibility string
+		port       int
+		valid      bool
+	}{{"", 0, true}, {"public", 0, true}, {"private", 4191, true}, {"private", 0, false}, {"private", 65536, false}, {"internel", 4191, false}} {
+		s := testScroll(t, &Procedure{Image: "busybox"})
+		s.Ports = []Port{{Name: "api", Protocol: "tcp", Port: tc.port, Visibility: tc.visibility}}
+		if err := s.Validate(false); (err == nil) != tc.valid {
+			t.Errorf("visibility %q port %d: %v", tc.visibility, tc.port, err)
+		}
+	}
+}
+
 func TestLegacyUIDeclarationsRequireRebuild(t *testing.T) {
 	for _, source := range []string{
 		"wasm: private/app.wasm\nopenui: private/app.openui\n",

@@ -148,7 +148,7 @@ func (b *Backend) runContainer(commandName string, procedureName string, resourc
 		return nil, err
 	}
 	config.Labels = dockerProcedureLabels(root, commandName, procedureName, resourceName, 0, config.Labels)
-	selected, err := b.createOrReuseProcedureContainer(ctx, root, commandName, procedureName, resourceName, config, hostConfig)
+	selected, err := b.createOrReuseProcedureContainer(ctx, root, commandName, procedureName, resourceName, config, hostConfig, procedure.ExpectedPorts)
 	if err != nil {
 		return nil, dockerSetupError(err)
 	}
@@ -203,7 +203,7 @@ func (b *Backend) startPersistentContainer(commandName string, procedureName str
 		return err
 	}
 	config.Labels = dockerProcedureLabels(root, commandName, procedureName, resourceName, 0, config.Labels)
-	selected, err := b.createOrReuseProcedureContainer(ctx, root, commandName, procedureName, resourceName, config, hostConfig)
+	selected, err := b.createOrReuseProcedureContainer(ctx, root, commandName, procedureName, resourceName, config, hostConfig, procedure.ExpectedPorts)
 	if err != nil {
 		return dockerSetupError(err)
 	}

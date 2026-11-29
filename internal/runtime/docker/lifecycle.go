@@ -72,6 +72,9 @@ func (b *Backend) DeleteRuntime(root string, purgeData bool) error {
 	if err := b.removeDeploymentSecrets(root); err != nil {
 		return err
 	}
+	if err := b.removeDeploymentNetwork(context.Background(), root); err != nil {
+		return err
+	}
 	if purgeData {
 		ref, err := ParseRootRef(root)
 		if err != nil {

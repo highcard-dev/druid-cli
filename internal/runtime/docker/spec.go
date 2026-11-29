@@ -25,6 +25,9 @@ func containerSpec(commandName string, procedure *domain.Procedure, root string,
 		port := globalPortsByName[expectedPort.Name]
 		dockerPort := dockerRuntimePort(port.Port, port.Protocol)
 		exposedPorts[dockerPort] = struct{}{}
+		if port.Visibility == domain.PrivatePort {
+			continue
+		}
 		if assignment, ok := routeAssignmentForPort(expectedPort.Name, routing); ok && assignment.PublicPort > 0 {
 			dockerPort = dockerRuntimePort(port.Port, firstNonEmpty(assignment.Protocol, port.Protocol))
 			exposedPorts[dockerPort] = struct{}{}

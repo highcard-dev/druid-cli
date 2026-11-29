@@ -266,6 +266,21 @@ func (mr *MockRuntimeBackendInterfaceMockRecorder) Name() *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Name", reflect.TypeOf((*MockRuntimeBackendInterface)(nil).Name))
 }
 
+// ResolveProcedureDNSName mocks base method.
+func (m *MockRuntimeBackendInterface) ResolveProcedureDNSName(root, portName string) (string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ResolveProcedureDNSName", root, portName)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ResolveProcedureDNSName indicates an expected call of ResolveProcedureDNSName.
+func (mr *MockRuntimeBackendInterfaceMockRecorder) ResolveProcedureDNSName(root, portName any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveProcedureDNSName", reflect.TypeOf((*MockRuntimeBackendInterface)(nil).ResolveProcedureDNSName), root, portName)
+}
+
 // RootRef mocks base method.
 func (m *MockRuntimeBackendInterface) RootRef(id, namespace string) string {
 	m.ctrl.T.Helper()

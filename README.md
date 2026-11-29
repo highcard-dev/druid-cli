@@ -133,6 +133,17 @@ unchanged. Kubernetes retains Pod-bound authentication and per-tool permissions.
 
 Kubernetes runtime support is available with `druid daemon --runtime kubernetes` for in-cluster daemons or out-of-cluster daemons using kubeconfig. It stores daemon scroll state in ConfigMaps, materializes OCI artifacts through `druid worker pull` Jobs, and uses kubelet pod stats for procedure-level traffic checks. See `docs/kubernetes_runtime.md` for kubeconfig, RBAC, and PVC setup.
 
+### Private application ports
+
+Set `visibility: private` on a fixed, named port in `scroll.yaml`. A sibling procedure connects to `DRUID_PORT_<NAME>_INTERNAL_HOST` on the local port `DRUID_PORT_<NAME>`. On Kubernetes the address resolves to the port's ClusterIP Service. On Docker all procedures join a deployment-owned bridge and the listener receives a stable DNS alias. Recreating the producer keeps that name. Omitted visibility keeps the existing public routing behavior.
+
+```yaml
+ports:
+  - {name: events, protocol: tcp, port: 5010, visibility: private}
+```
+
+Here `events` has no public routing target, Ingress, or Docker host binding. Developer tools have separate reserved ports: webdav (HTTP 8084), vscode (HTTP 3333), ssh (TCP 2222) and openhands (HTTP 8000). To give the entire deployment zero public targets, mark those four names private at their existing protocols and numbers as well. For existing deployments, upgrade the operator first so it can withdraw the last external reservation and Ingress. Then upgrade the daemon before switching a published port to private.
+
 ### Deployment secrets
 
 Declare the environment names your deployed Scroll consumes in `scroll.yaml`. Descriptions and literal defaults are public artifact metadata.

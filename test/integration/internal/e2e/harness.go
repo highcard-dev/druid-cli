@@ -208,6 +208,7 @@ ports:
   - name: http
     protocol: http
     port: %d
+  - {name: health, protocol: http, port: 4199, visibility: private}
 commands:
   serve:
     run: persistent
@@ -220,6 +221,7 @@ commands:
         expectedPorts:
           - name: http
             keepAliveTraffic: 1b/5m
+          - name: health
         mounts:
           - path: /site
             sub_path: public
@@ -231,7 +233,8 @@ commands:
             mkdir -p /site;
             env | sort > /site/env.txt;
             printf 'healthy\n' > /site/index.txt;
-            httpd -f -p %d -h /site
+            httpd -p 4199 -h /site;
+            exec httpd -f -p %d -h /site
   record:
     run: once
     procedures:
@@ -247,6 +250,7 @@ commands:
           - >-
             set -eu;
             mkdir -p /data;
+            wget -qO - -T 5 "http://$(printenv DRUID_PORT_HEALTH_INTERNAL_HOST):$(printenv DRUID_PORT_HEALTH)/index.txt" | grep -qx healthy;
             printf 'finite-ok\n' > /data/finite.txt;
             env | sort > /data/record-env.txt
 `, name, port, serveProc, port, recordProc)
@@ -324,6 +328,9 @@ func AssertRuntimeEnv(t *testing.T, env map[string]string, fixture Fixture, runt
 		if env[key] != value {
 			t.Fatalf("%s = %q, want %q in env %#v", key, env[key], value, env)
 		}
+	}
+	if env["DRUID_PORT_HEALTH_INTERNAL_HOST"] == "" || env["DRUID_PORT_HEALTH_PUBLIC"] != "" || env["DRUID_PORT_HEALTH_HOST"] != "" {
+		t.Fatalf("mixed-port env: %#v", env)
 	}
 	if env["DRUID_IP_WAIT"] != "" {
 		t.Fatalf("DRUID_IP_WAIT = %q, want unset after routing assignment", env["DRUID_IP_WAIT"])
