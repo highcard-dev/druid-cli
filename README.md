@@ -133,6 +133,32 @@ unchanged. Kubernetes retains Pod-bound authentication and per-tool permissions.
 
 Kubernetes runtime support is available with `druid daemon --runtime kubernetes` for in-cluster daemons or out-of-cluster daemons using kubeconfig. It stores daemon scroll state in ConfigMaps, materializes OCI artifacts through `druid worker pull` Jobs, and uses kubelet pod stats for procedure-level traffic checks. See `docs/kubernetes_runtime.md` for kubeconfig, RBAC, and PVC setup.
 
+### Deployment secrets
+
+Declare the environment names your deployed Scroll consumes in `scroll.yaml`. Descriptions and literal defaults are public artifact metadata.
+
+```yaml
+secrets:
+  - name: DATABASE_PASSWORD
+    description: Password for the deployment's database user
+  - name: LOG_LEVEL
+    default: info
+```
+
+Every container procedure from the installed Scroll receives these names. Adding or replacing a command through the API gives that command an ordinary environment without deployment secrets. A deployment override takes precedence over its default, including an explicitly empty string. A required key without a value blocks new launches and appears by name in the error. Restart the deployment to apply a rotation to serving processes.
+
+Once the runtime record exists, replace the deployment’s overrides through the local daemon:
+
+```sh
+druid secrets replace <deployment-id> < overrides.json
+```
+
+The input is a JSON string map such as `{"DATABASE_PASSWORD":"example","LOG_LEVEL":""}`. Each write replaces the map. Sending `{}` clears it. The command reads standard input so values can be piped from a secret manager.
+
+A remote client can send the same map to `PUT /{id}/api/v1/secrets` on the daemon’s public API using the deployment owner’s bearer token over HTTPS. `GET /{id}/api/v1/secrets` returns declarations and the names of configured overrides. Override values are write-only. For local administration, the CLI uses the owner-only daemon management socket.
+
+Kubernetes stores overrides in a daemon-managed Secret owned by the runtime’s PVC and injects override values with `secretKeyRef`. Docker stores the map in a mode-0600 file outside workload roots and injects values as container environment variables. Host administrators can inspect Docker container environments.
+
 ## Documentation
 
 Read more at https://docs.druid.gg/cli

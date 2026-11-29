@@ -30,6 +30,7 @@ const (
 )
 
 type RuntimeScroll struct {
+	Secrets               RuntimeSecretState       `json:"-"`
 	InstalledReleaseState InstalledReleaseState    `json:"-"`
 	ID                    string                   `json:"id"`
 	OwnerID               string                   `json:"owner_id,omitempty"`

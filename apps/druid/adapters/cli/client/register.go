@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"fmt"
+	"io"
 
 	"github.com/highcard-dev/daemon/internal/api"
 	"github.com/highcard-dev/daemon/internal/core/domain"
@@ -10,6 +11,7 @@ import (
 )
 
 type RuntimeDaemon interface {
+	ReplaceDeploymentSecrets(ctx context.Context, id string, body io.Reader) error
 	CreateScroll(ctx context.Context, name string, artifact string, registryCredentials []api.RegistryCredential) (*api.RuntimeScroll, error)
 	UpdateScroll(ctx context.Context, id string, artifact string, registryCredentials []api.RegistryCredential) (*api.RuntimeScroll, error)
 	ListScrolls(ctx context.Context) ([]api.RuntimeScroll, error)
@@ -38,6 +40,7 @@ var config Config
 func Register(root *cobra.Command, cfg Config) {
 	config = cfg
 	RoutingCommand.AddCommand(RoutingTargetsCommand, RoutingApplyCommand)
+	SecretsCommand.AddCommand(SecretsReplaceCommand)
 	ProcedureCommand.AddCommand(ProcedureListCommand, ProcedureAttachCommand)
 	root.AddCommand(
 		CreateCommand,
@@ -46,6 +49,7 @@ func Register(root *cobra.Command, cfg Config) {
 		ListCommand,
 		PortsCommand,
 		ProcedureCommand,
+		SecretsCommand,
 		StartCommand,
 		StopCommand,
 		RoutingCommand,

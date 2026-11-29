@@ -1,9 +1,11 @@
 package services
 
 import (
+	"sync"
 	"testing"
 	"time"
 
+	fiberutils "github.com/gofiber/fiber/v2/utils"
 	"github.com/highcard-dev/daemon/internal/core/domain"
 	"github.com/highcard-dev/daemon/internal/core/ports"
 	coreservices "github.com/highcard-dev/daemon/internal/core/services"
@@ -90,5 +92,31 @@ func TestCommandWaitDoesNotHoldMaintenanceLock(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("command waiter did not complete")
+	}
+}
+
+func TestOperationLockOwnsIDFromRequest(t *testing.T) {
+	supervisor := &RuntimeSupervisor{operations: map[string]*sync.Mutex{}}
+	path := []byte("deployment")
+	unlock := supervisor.lockRuntimeOperation(fiberutils.UnsafeString(path))
+	unlock()
+	first := supervisor.operations["deployment"]
+	copy(path, "other-name") // Fiber can recycle a completed request's path buffer.
+	unlock = supervisor.lockRuntimeOperation("deployment")
+	unlock()
+	if first == nil || first != supervisor.operations["deployment"] || len(supervisor.operations) != 1 {
+		t.Fatal("a reused request buffer changed the lock used for this deployment")
+	}
+}
+
+func TestCommandQueueOwnsNameFromRequest(t *testing.T) {
+	session := newRuntimeSessionExecutionTest(t, executionScrollYAML(), &fakeWorkerBackend{})
+	path := []byte("serve")
+	if _, err := session.enqueueQueueItem(fiberutils.UnsafeString(path), coreservices.AddItemOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	copy(path, "other")
+	if session.queue["serve"] == nil || session.runtimeScroll.Procedures["serve"] == nil {
+		t.Fatal("reusing the HTTP request buffer changed the queued command or its procedure status")
 	}
 }

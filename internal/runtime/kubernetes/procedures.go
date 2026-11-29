@@ -20,6 +20,10 @@ func (b *Backend) RunCommand(command ports.RuntimeCommand) (*int, error) {
 		return nil, err
 	}
 	var err error
+	command, err = b.prepareDeploymentSecrets(context.Background(), command)
+	if err != nil {
+		return nil, err
+	}
 	command, err = prepareCommandIdentity(command)
 	if err != nil {
 		return nil, err

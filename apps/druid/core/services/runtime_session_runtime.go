@@ -188,6 +188,7 @@ func (s *RuntimeSession) ApplyRestore(materialized *ports.RuntimeMaterialization
 	s.runtimeScroll.ArtifactDigest = materialized.ArtifactDigest
 	s.runtimeScroll.Root = root
 	s.runtimeScroll.ScrollName = scrollService.GetCurrent().Name
+	s.runtimeScroll.Secrets.AcceptManifest(scrollService.GetFile())
 	s.runtimeScroll.ScrollYAML = string(scrollYAML)
 	s.runtimeScroll.InstalledReleaseState = domain.InstalledReleaseReady
 	s.runtimeScroll.Routing = routing

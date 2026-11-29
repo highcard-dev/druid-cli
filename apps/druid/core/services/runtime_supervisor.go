@@ -298,6 +298,7 @@ func (s *RuntimeSupervisor) applyMaterializedScroll(runtimeScroll *domain.Runtim
 	runtimeScroll.ArtifactDigest = materialized.ArtifactDigest
 	runtimeScroll.Root = materialized.Root
 	runtimeScroll.ScrollName = scroll.Name
+	runtimeScroll.Secrets.AcceptManifest(scrollService.GetFile())
 	runtimeScroll.ScrollYAML = string(materialized.ScrollYAML)
 	runtimeScroll.InstalledReleaseState = domain.InstalledReleaseReady
 	runtimeScroll.Status = domain.RuntimeScrollStatusCreated

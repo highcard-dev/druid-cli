@@ -217,7 +217,7 @@ func procedureJobSpec(namespace string, root string, commandName string, procedu
 		TTY:             procedure.TTY,
 		Stdin:           true,
 		ImagePullPolicy: corev1.PullIfNotPresent,
-		Env:             envVars(env),
+		Env:             procedureEnvVars(env, procedure),
 		VolumeMounts:    volumeMounts(procedure.Mounts),
 	}
 	podSpec := corev1.PodSpec{
@@ -301,7 +301,7 @@ func persistentStatefulSetSpec(namespace string, root string, commandName string
 		TTY:             mainProcedure.TTY,
 		Stdin:           true,
 		ImagePullPolicy: corev1.PullIfNotPresent,
-		Env:             envVars(mainEnv),
+		Env:             procedureEnvVars(mainEnv, mainProcedure),
 		VolumeMounts:    volumeMounts(mainProcedure.Mounts),
 	}
 	initContainers := make([]corev1.Container, 0, last)
@@ -325,7 +325,7 @@ func persistentStatefulSetSpec(namespace string, root string, commandName string
 			TTY:             procedure.TTY,
 			Stdin:           true,
 			ImagePullPolicy: corev1.PullIfNotPresent,
-			Env:             envVars(env),
+			Env:             procedureEnvVars(env, procedure),
 			VolumeMounts:    volumeMounts(procedure.Mounts),
 		})
 	}

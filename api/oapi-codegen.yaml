@@ -5,3 +5,6 @@ generate:
   fiber-server: true
   models: true
   embedded-spec: true
+# Public listener routes are registered separately from the management server.
+output-options:
+  exclude-tags: [public-owner]

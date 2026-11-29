@@ -67,6 +67,8 @@ func RegisterPublicRoutes(app *fiber.App, handlers RouteHandlers) {
 	if handlers.Server != nil && handlers.Server.ScrollHandler != nil {
 		h := handlers.Server.ScrollHandler
 		app.All("/:id/mcp", commandmcp.NewHandler(h.supervisor))
+		app.Get("/:id/api/v1/secrets", h.requireDeploymentOwnerToken, h.getOwnerDeploymentSecretMetadata)
+		app.Put("/:id/api/v1/secrets", h.requireDeploymentOwnerToken, h.replaceOwnerDeploymentSecrets)
 		app.Get("/:id/api/v1/commands", h.GetDaemonCommands)
 		app.Post("/:id/api/v1/commands", h.CreateDaemonCommand)
 		app.Get("/:id/api/v1/commands/:command/wait", h.WaitDaemonCommand)
