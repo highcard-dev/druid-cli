@@ -93,6 +93,7 @@ type RuntimeScrollStore interface {
 }
 
 type RuntimeCommand struct {
+	ReadinessPorts map[string]bool
 	// Set only for commands originating in the accepted artifact. This contains
 	// public declarations and a backend binding, never owner override values.
 	Secrets        domain.RuntimeSecretState

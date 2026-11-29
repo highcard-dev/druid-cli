@@ -17,6 +17,11 @@ import (
 func (b *Backend) RunCommand(command ports.RuntimeCommand) (*int, error) {
 	for idx, procedure := range command.Command.Procedures {
 		procedureName := domain.ProcedureName(command.Name, idx, procedure)
+		if len(command.ReadinessPorts) > 0 {
+			routed := *procedure
+			routed.ExpectedPorts = procedure.RoutablePorts(command.ReadinessPorts, command.Command.Run != domain.RunModePersistent)
+			procedure = &routed
+		}
 		env := command.ProcedureEnv[procedureName]
 		if env == nil {
 			env = procedure.Env
@@ -75,7 +80,7 @@ func (b *Backend) RunCommand(command ports.RuntimeCommand) (*int, error) {
 				return nil, fmt.Errorf("docker runtime procedure %s requires image", procedureName)
 			}
 			b.observeProcedureStatus(command, procedureName, domain.ScrollLockStatusRunning, nil)
-			if err := b.startPersistentContainer(command.Name, procedureName, procedureResourceName(command.Name, idx), procedure, command.Root, command.Ports, command.Routing, env); err != nil {
+			if err := b.startPersistentContainer(command.Name, procedureName, procedureResourceName(command.Name, idx), procedure, command.Root, command.Ports, command.Routing, env, command.ReadinessPorts); err != nil {
 				b.observeProcedureStatus(command, procedureName, domain.ScrollLockStatusError, nil)
 				return nil, err
 			}
@@ -184,7 +189,7 @@ func (b *Backend) runContainer(commandName string, procedureName string, resourc
 	}
 }
 
-func (b *Backend) startPersistentContainer(commandName string, procedureName string, resourceName string, procedure *domain.Procedure, root string, globalPorts []domain.Port, routing []domain.RuntimeRouteAssignment, env map[string]string) error {
+func (b *Backend) startPersistentContainer(commandName string, procedureName string, resourceName string, procedure *domain.Procedure, root string, globalPorts []domain.Port, routing []domain.RuntimeRouteAssignment, env map[string]string, declared map[string]bool) error {
 	ctx := context.Background()
 	if procedure.Image == "" {
 		return errors.New("docker image is required")
@@ -202,6 +207,17 @@ func (b *Backend) startPersistentContainer(commandName string, procedureName str
 	if err != nil {
 		return err
 	}
+	if procedure.Readiness != nil {
+		if _, err := procedure.Readiness.Resolve(procedure, globalPorts); err != nil {
+			return err
+		}
+		if err := b.configureGatedWorker(ctx, root, resourceName, config, hostConfig); err != nil {
+			return err
+		}
+		if err := b.ensureSiblingRelays(ctx, root, commandName, resourceName, procedure, globalPorts, declared); err != nil {
+			return err
+		}
+	}
 	config.Labels = dockerProcedureLabels(root, commandName, procedureName, resourceName, 0, config.Labels)
 	selected, err := b.createOrReuseProcedureContainer(ctx, root, commandName, procedureName, resourceName, config, hostConfig, procedure.ExpectedPorts)
 	if err != nil {
@@ -217,6 +233,11 @@ func (b *Backend) startPersistentContainer(commandName string, procedureName str
 		}
 	}
 
+	if procedure.Readiness != nil {
+		if err := b.ensureFrontend(ctx, root, commandName, resourceName, selected.ID, procedure, globalPorts, routing); err != nil {
+			return err
+		}
+	}
 	go func() {
 		statusCh, errCh := b.client.ContainerWait(context.Background(), selected.ID, container.WaitConditionNotRunning)
 		select {

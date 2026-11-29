@@ -11,6 +11,7 @@ import (
 // TargetsFromPorts gives a shared port to the first procedure by command name
 // and procedure order. Unclaimed ports are included with procedureIndex set to -1.
 func TargetsFromPorts(commands map[string]*domain.CommandInstructionSet, ports []domain.Port, setEndpoint func(target *domain.RuntimeRoutingTarget, commandName string, procedureIndex int)) []domain.RuntimeRoutingTarget {
+	gated := domain.ReadinessPorts(commands)
 	portsByName := make(map[string]domain.Port, len(ports))
 	for _, port := range ports {
 		portsByName[port.Name] = port
@@ -34,7 +35,8 @@ func TargetsFromPorts(commands map[string]*domain.CommandInstructionSet, ports [
 				port := portsByName[expected.Name]
 				target := domain.RuntimeRoutingTarget{
 					Name: expected.Name, PortName: expected.Name, Port: port.Port, Protocol: port.Protocol,
-					Procedure: domain.ProcedureName(commandName, index, procedure),
+					Procedure:      domain.ProcedureName(commandName, index, procedure),
+					ReadinessGated: gated[expected.Name],
 				}
 				setEndpoint(&target, commandName, index)
 				targets = append(targets, target)

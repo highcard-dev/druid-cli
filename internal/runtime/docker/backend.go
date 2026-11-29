@@ -12,6 +12,7 @@ import (
 )
 
 type Backend struct {
+	gateMu                  sync.Mutex
 	client                  *client.Client
 	procedureStatusObserver ports.ProcedureStatusObserver
 	config                  Config

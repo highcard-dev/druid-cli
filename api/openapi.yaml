@@ -177,6 +177,8 @@ components:
         - protocol
         - service_name
       properties:
+        readiness_gated:
+          type: boolean
         name:
           type: string
         procedure:
@@ -376,6 +378,24 @@ components:
         - traffic
         - source
       properties:
+        readiness:
+          type: object
+          required: [state, ready, desired, observed_at]
+          properties:
+            state:
+              type: string
+              enum: [ready, notReady, unknown]
+            ready:
+              type: integer
+            desired:
+              type: integer
+            reason:
+              type: string
+            generation:
+              type: string
+            observed_at:
+              type: string
+              format: date-time
         name:
           type: string
         procedure:

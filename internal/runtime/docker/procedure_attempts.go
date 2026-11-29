@@ -24,13 +24,19 @@ type dockerSelectedProcedureContainer struct {
 }
 
 func (b *Backend) createOrReuseProcedureContainer(ctx context.Context, root string, commandName string, procedureName string, resourceName string, config *container.Config, hostConfig *container.HostConfig, expected []domain.ExpectedPort) (dockerSelectedProcedureContainer, error) {
-	netID, err := b.ensureDeploymentNetwork(ctx, root)
-	if err != nil {
-		return dockerSelectedProcedureContainer{}, err
-	}
+	bridge := deploymentNetworkName(root)
 	endpoint := &network.EndpointSettings{}
-	for _, port := range expected {
-		endpoint.Aliases = append(endpoint.Aliases, procedurePortAlias(port.Name))
+	workerAlias := config.Labels[gateWorkerAlias]
+	if workerAlias != "" {
+		bridge = string(hostConfig.NetworkMode)
+		endpoint.Aliases = []string{workerAlias}
+	} else {
+		if _, err := b.ensureDeploymentNetwork(ctx, root); err != nil {
+			return dockerSelectedProcedureContainer{}, err
+		}
+		for _, port := range expected {
+			endpoint.Aliases = append(endpoint.Aliases, procedurePortAlias(port.Name))
+		}
 	}
 	selector := filters.NewArgs(
 		filters.Arg("label", dockerLabelRole+"="+dockerRoleProcedure),
@@ -72,8 +78,14 @@ func (b *Backend) createOrReuseProcedureContainer(ctx context.Context, root stri
 		if err != nil {
 			return dockerSelectedProcedureContainer{}, err
 		}
-		if current.NetworkSettings == nil || current.NetworkSettings.Networks[deploymentNetworkName(root)] == nil {
-			if err := b.client.NetworkConnect(ctx, netID, active.ID, endpoint); err != nil {
+		if (current.Config.Labels[gateWorkerAlias] != "") != (workerAlias != "") {
+			return dockerSelectedProcedureContainer{}, fmt.Errorf("stop and restart %s to change readiness routing", procedureName)
+		}
+		if current.NetworkSettings == nil || current.NetworkSettings.Networks[bridge] == nil {
+			if workerAlias != "" {
+				return dockerSelectedProcedureContainer{}, fmt.Errorf("active readiness worker is missing its backend network")
+			}
+			if err := b.client.NetworkConnect(ctx, bridge, active.ID, endpoint); err != nil {
 				return dockerSelectedProcedureContainer{}, err
 			}
 		}
@@ -110,8 +122,8 @@ func (b *Backend) createOrReuseProcedureContainer(ctx context.Context, root stri
 	name := dockerProcedureAttemptName(ContainerName(root, resourceName), attempt)
 	config = copyContainerConfig(config)
 	config.Labels = dockerProcedureLabels(root, commandName, procedureName, resourceName, attempt, config.Labels)
-	hostConfig.NetworkMode = container.NetworkMode(deploymentNetworkName(root))
-	networking := &network.NetworkingConfig{EndpointsConfig: map[string]*network.EndpointSettings{deploymentNetworkName(root): endpoint}}
+	hostConfig.NetworkMode = container.NetworkMode(bridge)
+	networking := &network.NetworkingConfig{EndpointsConfig: map[string]*network.EndpointSettings{bridge: endpoint}}
 	created, err := b.client.ContainerCreate(ctx, config, hostConfig, networking, nil, name)
 	if err != nil {
 		return dockerSelectedProcedureContainer{}, err

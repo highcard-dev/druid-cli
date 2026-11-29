@@ -204,12 +204,30 @@ func TestDockerBackendVolumeStorageWorkerLifecycleBackupRestore(t *testing.T) {
 func TestDockerBackendColdstarterFrontsRuntime(t *testing.T) {
 	e2e.RequireDocker(t)
 	bins := e2e.BuildBinaries(t)
+	image := e2e.BuildDockerImage(t, fmt.Sprintf("druid-coldstart-e2e:%d", time.Now().UnixNano()))
+	t.Run("legacy", func(t *testing.T) { checkColdstarterHandoff(t, bins, image, false) })
+	t.Run("ready-serving-procedure", func(t *testing.T) { checkColdstarterHandoff(t, bins, image, true) })
+}
+func checkColdstarterHandoff(t *testing.T, bins e2e.Binaries, image string, gated bool) {
 	runtimePort := e2e.FreePort(t)
 	publicPort := e2e.FreePort(t)
 	callbackPort := e2e.FreePort(t)
 	name := fmt.Sprintf("docker-coldstart-%d", time.Now().UnixNano())
-	image := e2e.BuildDockerImage(t, "druid-coldstart-e2e:"+name)
 	fixtureDir := writeColdstarterFixture(t, filepath.Join(t.TempDir(), "scroll"), name, image, runtimePort)
+	wakeCommand := "start"
+	if gated {
+		wakeCommand = "wake"
+		path := filepath.Join(fixtureDir, "scroll.yaml")
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		manifest := strings.Replace(string(raw), "  start:\n    run: restart", "  wake:\n    run: always", 1)
+		manifest = strings.Replace(manifest, "      - id: web\n", "  start:\n    run: persistent\n    needs: [wake]\n    procedures:\n      - id: web\n        readiness: {kind: http, port: http, path: /index.txt, periodSeconds: 1, timeoutSeconds: 1}\n", 1)
+		if err := os.WriteFile(path, []byte(manifest), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	containerHost := e2e.DockerHostAddress(t)
 
 	socket := filepath.Join(os.TempDir(), fmt.Sprintf("druid-coldstart-%d.sock", time.Now().UnixNano()))
@@ -237,14 +255,17 @@ func TestDockerBackendColdstarterFrontsRuntime(t *testing.T) {
 	if started.Status != "running" {
 		t.Fatalf("started status = %s, want running", started.Status)
 	}
+	defer e2e.UnixJSONRequest(t, socket, http.MethodDelete, "/api/v1/scrolls/"+created.ID+"?purge_data=true", "")
+	if gated {
+		time.Sleep(3 * time.Second)
+	} // No application probe may wake the dependency.
 	queue := readProcedureStatusMap(t, socket, "/api/v1/scrolls/"+created.ID+"/queue")
-	if queue["start"]["coldstart"].Status != "running" {
+	if queue[wakeCommand]["coldstart"].Status != "running" {
 		t.Fatalf("queue = %#v, want start/coldstart running", queue)
 	}
 	if got := e2e.WaitHTTP(t, fmt.Sprintf("http://127.0.0.1:%d/index.txt", publicPort)); !strings.Contains(got, "cold-started") {
 		t.Fatalf("served body = %q, want cold-started", got)
 	}
-	e2e.UnixJSONRequest(t, socket, http.MethodDelete, "/api/v1/scrolls/"+created.ID+"?purge_data=true", "")
 }
 
 type lockStatus struct {
