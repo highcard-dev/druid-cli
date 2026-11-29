@@ -104,7 +104,7 @@ func selectConsoleContainer(items []container.Summary) container.Summary {
 	return selected
 }
 
-func (b *Backend) Signal(_ string, target string, signal string, root string) error {
+func (b *Backend) signal(root, target, signal string) error {
 	if target == "" {
 		return nil
 	}

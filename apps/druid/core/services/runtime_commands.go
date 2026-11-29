@@ -58,10 +58,13 @@ func (s *RuntimeSession) AddCommand(command string, instruction *domain.CommandI
 	if err != nil {
 		return err
 	}
-	s.runtimeScroll.ScrollYAML = string(data)
-	if err := s.store.UpdateScroll(s.runtimeScroll); err != nil {
+	next := *s.runtimeScroll
+	next.Secrets = next.Secrets.WithoutCommand(command)
+	next.ScrollYAML = string(data)
+	if err := s.store.UpdateScroll(&next); err != nil {
 		return err
 	}
+	*s.runtimeScroll = next
 	s.scrollService = validated
 	return nil
 }

@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -53,6 +54,7 @@ type AugmentedPort struct {
 }
 
 type File struct {
+	Secrets     []SecretDeclaration               `yaml:"secrets,omitempty" json:"secrets,omitempty"`
 	Name        string                            `yaml:"name" json:"name"`
 	Desc        string                            `yaml:"desc" json:"desc"`
 	PullChannel map[string]string                 `yaml:"pull_channel" json:"pull_channel"`
@@ -73,7 +75,31 @@ type UIDeclaration struct {
 type UIPackageDeclaration struct {
 	BuildCommand string `yaml:"buildcommand,omitempty" json:"buildcommand,omitempty"`
 	WASM         string `yaml:"wasm" json:"wasm"`
-	OpenUI       string `yaml:"openui" json:"openui"`
+}
+
+// Legacy pairs cannot be interpreted as self-contained UI artifacts.
+func (d *UIPackageDeclaration) UnmarshalYAML(unmarshal func(interface{}) error) error {
+	var fields map[string]interface{}
+	if err := unmarshal(&fields); err != nil {
+		return err
+	}
+	if _, legacy := fields["openui"]; legacy {
+		return fmt.Errorf("ui.openui is no longer supported; rebuild with --document and declare only wasm")
+	}
+	type plain UIPackageDeclaration
+	return unmarshal((*plain)(d))
+}
+
+func (d *UIPackageDeclaration) UnmarshalJSON(data []byte) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	if _, legacy := fields["openui"]; legacy {
+		return fmt.Errorf("ui.openui is no longer supported; rebuild with --document and declare only wasm")
+	}
+	type plain UIPackageDeclaration
+	return json.Unmarshal(data, (*plain)(d))
 }
 
 type Scroll struct {
@@ -89,20 +115,22 @@ const (
 )
 
 type Procedure struct {
-	Readiness       *ReadinessProbe         `yaml:"readiness,omitempty" json:"readiness,omitempty" jsonschema:"Optional application readiness check on the final serving container."`
-	RuntimeIdentity *RuntimeCommandIdentity `yaml:"-" json:"-"`
-	Type            ProcedureType           `yaml:"type,omitempty" json:"type,omitempty" jsonschema:"Procedure kind; omitted means container."`
-	Id              *string                 `yaml:"id,omitempty" json:"id,omitempty" jsonschema:"Optional unique procedure identifier, not name. Omission uses command.index."`
-	IgnoreFailure   bool                    `yaml:"ignore_failure" json:"ignore_failure"`
-	Image           string                  `yaml:"image,omitempty" json:"image,omitempty" jsonschema:"Container image, required for container procedures."`
-	Command         []string                `yaml:"command,omitempty" json:"command,omitempty" jsonschema:"Executable and arguments as a string array, not a command string. For shell syntax, explicitly invoke sh -c."`
-	WorkingDir      string                  `yaml:"working_dir,omitempty" json:"working_dir,omitempty"`
-	Env             map[string]string       `yaml:"env,omitempty" json:"env,omitempty" jsonschema:"Environment variables as a string-to-string map."`
-	ExpectedPorts   []ExpectedPort          `yaml:"expectedPorts,omitempty" json:"expectedPorts,omitempty" jsonschema:"References existing deployment port names; this does not declare or expose new ports."`
-	Mounts          []Mount                 `yaml:"mounts,omitempty" json:"mounts,omitempty" jsonschema:"Mount deployment data into a container; sub_path is relative to deployment data, not a host path."`
-	Target          string                  `yaml:"target,omitempty" json:"target,omitempty" jsonschema:"Existing procedure identifier to signal; required for signal procedures."`
-	Signal          string                  `yaml:"signal,omitempty" json:"signal,omitempty" jsonschema:"Signal to send, e.g. SIGTERM; required for signal procedures."`
-	TTY             bool                    `yaml:"tty,omitempty" json:"tty,omitempty"`
+	Readiness         *ReadinessProbe         `yaml:"readiness,omitempty" json:"readiness,omitempty" jsonschema:"Optional application readiness check on the final serving container."`
+	RuntimeSecretName string                  `yaml:"-" json:"-"`
+	RuntimeSecretKeys []string                `yaml:"-" json:"-"`
+	RuntimeIdentity   *RuntimeCommandIdentity `yaml:"-" json:"-"`
+	Type              ProcedureType           `yaml:"type,omitempty" json:"type,omitempty" jsonschema:"Procedure kind; omitted means container."`
+	Id                *string                 `yaml:"id,omitempty" json:"id,omitempty" jsonschema:"Optional unique procedure identifier, not name. Omission uses command.index."`
+	IgnoreFailure     bool                    `yaml:"ignore_failure" json:"ignore_failure"`
+	Image             string                  `yaml:"image,omitempty" json:"image,omitempty" jsonschema:"Container image, required for container procedures."`
+	Command           []string                `yaml:"command,omitempty" json:"command,omitempty" jsonschema:"Executable and arguments as a string array, not a command string. For shell syntax, explicitly invoke sh -c."`
+	WorkingDir        string                  `yaml:"working_dir,omitempty" json:"working_dir,omitempty"`
+	Env               map[string]string       `yaml:"env,omitempty" json:"env,omitempty" jsonschema:"Environment variables as a string-to-string map."`
+	ExpectedPorts     []ExpectedPort          `yaml:"expectedPorts,omitempty" json:"expectedPorts,omitempty" jsonschema:"References existing deployment port names; this does not declare or expose new ports."`
+	Mounts            []Mount                 `yaml:"mounts,omitempty" json:"mounts,omitempty" jsonschema:"Mount deployment data into a container; sub_path is relative to deployment data, not a host path."`
+	Target            string                  `yaml:"target,omitempty" json:"target,omitempty" jsonschema:"Existing procedure identifier to signal; required for signal procedures."`
+	Signal            string                  `yaml:"signal,omitempty" json:"signal,omitempty" jsonschema:"Signal to send, e.g. SIGTERM; required for signal procedures."`
+	TTY               bool                    `yaml:"tty,omitempty" json:"tty,omitempty"`
 
 	Mode string      `yaml:"mode,omitempty" json:"-"`
 	Wait interface{} `yaml:"wait,omitempty" json:"-"`
@@ -254,13 +282,15 @@ func NewScrollFromBytes(scrollDir string, file []byte) (*Scroll, error) {
 }
 
 func (sc *Scroll) ParseFile(file []byte) (*Scroll, error) {
-	valueReplacedScroll := os.ExpandEnv(string(file))
-
-	var f File
-	err := yaml.Unmarshal([]byte(valueReplacedScroll), &f)
+	expandedInput, declarations, err := separateSecretDeclarations(file)
 	if err != nil {
 		return nil, err
 	}
+	var f File
+	if err := yaml.Unmarshal([]byte(os.ExpandEnv(string(expandedInput))), &f); err != nil {
+		return nil, err
+	}
+	f.Secrets = declarations
 
 	sc.File = f
 	return sc, nil
@@ -298,7 +328,7 @@ func (sc *Scroll) Validate(strict bool) error {
 			if declaration.BuildCommand != "" && sc.Commands[declaration.BuildCommand] == nil {
 				return fmt.Errorf("%s ui buildcommand %q is not defined", scope, declaration.BuildCommand)
 			}
-			for extension, uiPath := range map[string]string{".wasm": declaration.WASM, ".openui": declaration.OpenUI} {
+			for extension, uiPath := range map[string]string{".wasm": declaration.WASM} {
 				cleaned := path.Clean(uiPath)
 				if uiPath == "" || path.IsAbs(uiPath) || cleaned != uiPath || cleaned == ".." || strings.HasPrefix(cleaned, "../") {
 					return fmt.Errorf("%s ui package path must be a normalized relative path", scope)
@@ -332,6 +362,16 @@ func (sc *Scroll) Validate(strict bool) error {
 		if port.Name != "" {
 			portsByName[port.Name] = true
 		}
+	}
+	secretKeys := make(map[string]bool, len(sc.Secrets))
+	for _, d := range sc.Secrets {
+		if !ValidSecretKey(d.Name) || secretKeys[d.Name] {
+			return fmt.Errorf("invalid, reserved or duplicate secret name %q", d.Name)
+		}
+		if d.Default != nil && strings.ContainsRune(*d.Default, 0) {
+			return fmt.Errorf("default for %s contains NUL", d.Name)
+		}
+		secretKeys[d.Name] = true
 	}
 	for cmd, cis := range sc.Commands {
 		if cmd == "" {
@@ -376,6 +416,11 @@ func (sc *Scroll) Validate(strict bool) error {
 			}
 			switch p.Kind() {
 			case ProcedureTypeContainer:
+				for key := range p.Env {
+					if secretKeys[key] {
+						return fmt.Errorf("procedure env conflicts with deployment secret %s", key)
+					}
+				}
 				if p.Image == "" {
 					return fmt.Errorf("container procedure image is required")
 				}

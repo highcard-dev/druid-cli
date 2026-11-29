@@ -26,6 +26,28 @@ func (b *Backend) RunCommand(command ports.RuntimeCommand) (*int, error) {
 		if env == nil {
 			env = procedure.Env
 		}
+		if !procedure.IsSignal() && len(command.Secrets.Declarations) > 0 {
+			resolved, err := b.secretsForProcedure(command)
+			if err != nil {
+				return nil, err
+			}
+			env = maps.Clone(env)
+			if env == nil {
+				env = make(map[string]string)
+			}
+			for key, value := range resolved {
+				if _, exists := env[key]; exists {
+					return nil, fmt.Errorf("environment conflicts with deployment secret %s", key)
+				}
+				env[key] = value
+			}
+			copyProcedure := *procedure
+			copyProcedure.RuntimeSecretKeys = make([]string, 0, len(resolved))
+			for key := range resolved {
+				copyProcedure.RuntimeSecretKeys = append(copyProcedure.RuntimeSecretKeys, key)
+			}
+			procedure = &copyProcedure
+		}
 		if command.WorkloadAPIURL != "" {
 			env = maps.Clone(env)
 			if env == nil {
@@ -47,7 +69,7 @@ func (b *Backend) RunCommand(command ports.RuntimeCommand) (*int, error) {
 		if command.Command.Run == domain.RunModePersistent {
 			if procedure.IsSignal() {
 				b.observeProcedureStatus(command, procedureName, domain.ScrollLockStatusRunning, nil)
-				if err := b.Signal(procedureName, procedure.Target, procedure.Signal, command.Root); err != nil {
+				if err := b.signal(command.Root, procedure.Target, procedure.Signal); err != nil {
 					b.observeProcedureStatus(command, procedureName, domain.ScrollLockStatusError, nil)
 					return nil, err
 				}
@@ -102,7 +124,7 @@ func (b *Backend) observeProcedureStatus(command ports.RuntimeCommand, procedure
 
 func (b *Backend) runProcedure(commandName string, procedureName string, resourceName string, procedure *domain.Procedure, root string, globalPorts []domain.Port, routing []domain.RuntimeRouteAssignment, env map[string]string) (*int, error) {
 	if procedure.IsSignal() {
-		return nil, b.Signal(procedureName, procedure.Target, procedure.Signal, root)
+		return nil, b.signal(root, procedure.Target, procedure.Signal)
 	}
 	if procedure.Image == "" {
 		return nil, fmt.Errorf("docker runtime procedure %s requires image", procedureName)

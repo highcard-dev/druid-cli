@@ -36,7 +36,8 @@ const scrollsTableSQL = `
 			procedures_json TEXT NOT NULL DEFAULT '{}',
 			routing_json TEXT NOT NULL DEFAULT '[]',
 			reserved_ports_json TEXT NOT NULL DEFAULT '[]',
-			ui_packages_json TEXT NOT NULL DEFAULT '{}'
+			ui_packages_json TEXT NOT NULL DEFAULT '{}',
+			secret_state_json TEXT NOT NULL DEFAULT '{}'
 		)
 	`
 
@@ -91,14 +92,18 @@ func (s *StateStore) CreateScroll(scroll *domain.RuntimeScroll) error {
 		return err
 	}
 
+	secretState, err := json.Marshal(scroll.Secrets)
+	if err != nil {
+		return err
+	}
 	uiPackages, err := json.Marshal(scroll.UIPackages)
 	if err != nil {
 		return err
 	}
 	_, err = db.Exec(`
-			INSERT INTO scrolls (id, owner_id, artifact, artifact_digest, installed_release_state, root, scroll_name, scroll_yaml, status, last_error, created_at, updated_at, procedures_json, routing_json, reserved_ports_json, ui_packages_json)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		`, scroll.ID, scroll.OwnerID, scroll.Artifact, scroll.ArtifactDigest, scroll.InstalledReleaseState, scroll.Root, scroll.ScrollName, scroll.ScrollYAML, scroll.Status, scroll.LastError, formatTime(scroll.CreatedAt), formatTime(scroll.UpdatedAt), string(procedures), string(routing), string(reservedPorts), string(uiPackages))
+			INSERT INTO scrolls (id, owner_id, artifact, artifact_digest, installed_release_state, root, scroll_name, scroll_yaml, status, last_error, created_at, updated_at, procedures_json, routing_json, reserved_ports_json, ui_packages_json, secret_state_json)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		`, scroll.ID, scroll.OwnerID, scroll.Artifact, scroll.ArtifactDigest, scroll.InstalledReleaseState, scroll.Root, scroll.ScrollName, scroll.ScrollYAML, scroll.Status, scroll.LastError, formatTime(scroll.CreatedAt), formatTime(scroll.UpdatedAt), string(procedures), string(routing), string(reservedPorts), string(uiPackages), string(secretState))
 	if err != nil {
 		return fmt.Errorf("create runtime scroll %s: %w", scroll.ID, err)
 	}
@@ -113,7 +118,7 @@ func (s *StateStore) ListScrolls() ([]*domain.RuntimeScroll, error) {
 	defer db.Close()
 
 	rows, err := db.Query(`
-			SELECT id, owner_id, artifact, artifact_digest, installed_release_state, root, scroll_name, scroll_yaml, status, last_error, created_at, updated_at, procedures_json, routing_json, reserved_ports_json, ui_packages_json
+			SELECT id, owner_id, artifact, artifact_digest, installed_release_state, root, scroll_name, scroll_yaml, status, last_error, created_at, updated_at, procedures_json, routing_json, reserved_ports_json, ui_packages_json, secret_state_json
 			FROM scrolls
 			ORDER BY id
 		`)
@@ -141,7 +146,7 @@ func (s *StateStore) GetScroll(id string) (*domain.RuntimeScroll, error) {
 	defer db.Close()
 
 	row := db.QueryRow(`
-			SELECT id, owner_id, artifact, artifact_digest, installed_release_state, root, scroll_name, scroll_yaml, status, last_error, created_at, updated_at, procedures_json, routing_json, reserved_ports_json, ui_packages_json
+			SELECT id, owner_id, artifact, artifact_digest, installed_release_state, root, scroll_name, scroll_yaml, status, last_error, created_at, updated_at, procedures_json, routing_json, reserved_ports_json, ui_packages_json, secret_state_json
 			FROM scrolls
 			WHERE id = ?
 		`, id)
@@ -172,15 +177,19 @@ func (s *StateStore) UpdateScroll(scroll *domain.RuntimeScroll) error {
 	if err != nil {
 		return err
 	}
+	secretState, err := json.Marshal(scroll.Secrets)
+	if err != nil {
+		return err
+	}
 	uiPackages, err := json.Marshal(scroll.UIPackages)
 	if err != nil {
 		return err
 	}
 	res, err := db.Exec(`
 		UPDATE scrolls
-			SET owner_id = ?, artifact = ?, artifact_digest = ?, installed_release_state = ?, root = ?, scroll_name = ?, scroll_yaml = ?, status = ?, last_error = ?, updated_at = ?, procedures_json = ?, routing_json = ?, reserved_ports_json = ?, ui_packages_json = ?
+			SET owner_id = ?, artifact = ?, artifact_digest = ?, installed_release_state = ?, root = ?, scroll_name = ?, scroll_yaml = ?, status = ?, last_error = ?, updated_at = ?, procedures_json = ?, routing_json = ?, reserved_ports_json = ?, ui_packages_json = ?, secret_state_json = ?
 			WHERE id = ?
-		`, scroll.OwnerID, scroll.Artifact, scroll.ArtifactDigest, scroll.InstalledReleaseState, scroll.Root, scroll.ScrollName, scroll.ScrollYAML, scroll.Status, scroll.LastError, formatTime(scroll.UpdatedAt), string(procedures), string(routing), string(reservedPorts), string(uiPackages), scroll.ID)
+		`, scroll.OwnerID, scroll.Artifact, scroll.ArtifactDigest, scroll.InstalledReleaseState, scroll.Root, scroll.ScrollName, scroll.ScrollYAML, scroll.Status, scroll.LastError, formatTime(scroll.UpdatedAt), string(procedures), string(routing), string(reservedPorts), string(uiPackages), string(secretState), scroll.ID)
 	if err != nil {
 		return err
 	}
@@ -283,6 +292,10 @@ func (s *StateStore) open() (*sql.DB, error) {
 		db.Close()
 		return nil, err
 	}
+	if err := ensureColumn(db, "scrolls", "secret_state_json", "TEXT NOT NULL DEFAULT '{}'"); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return db, nil
 }
 
@@ -350,8 +363,11 @@ func scanRuntimeScroll(scanner runtimeScrollScanner) (*domain.RuntimeScroll, err
 	var proceduresJSON string
 	var routingJSON string
 	var reservedPortsJSON string
-	var uiPackagesJSON string
-	if err := scanner.Scan(&scroll.ID, &scroll.OwnerID, &scroll.Artifact, &scroll.ArtifactDigest, &scroll.InstalledReleaseState, &scroll.Root, &scroll.ScrollName, &scroll.ScrollYAML, &status, &lastError, &createdAt, &updatedAt, &proceduresJSON, &routingJSON, &reservedPortsJSON, &uiPackagesJSON); err != nil {
+	var uiPackagesJSON, secretStateJSON string
+	if err := scanner.Scan(&scroll.ID, &scroll.OwnerID, &scroll.Artifact, &scroll.ArtifactDigest, &scroll.InstalledReleaseState, &scroll.Root, &scroll.ScrollName, &scroll.ScrollYAML, &status, &lastError, &createdAt, &updatedAt, &proceduresJSON, &routingJSON, &reservedPortsJSON, &uiPackagesJSON, &secretStateJSON); err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal([]byte(secretStateJSON), &scroll.Secrets); err != nil {
 		return nil, err
 	}
 	scroll.Status = domain.RuntimeScrollStatus(status)

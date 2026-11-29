@@ -6,6 +6,7 @@ import (
 	"io"
 
 	"github.com/highcard-dev/daemon/internal/core/domain"
+	"github.com/highcard-dev/daemon/internal/core/ports"
 )
 
 func (s *RuntimeSupervisor) Consoles(id string) (map[string]domain.Console, error) {
@@ -24,10 +25,14 @@ func (s *RuntimeSupervisor) OpenConsole(ctx context.Context, id string, procedur
 	if _, ok := session.consoles()[procedure]; !ok {
 		return nil, fmt.Errorf("console %s is unavailable", procedure)
 	}
+	backend, ok := session.runtimeBackend.(ports.RuntimeConsoleBackend)
+	if !ok {
+		return nil, fmt.Errorf("runtime console streaming is unavailable")
+	}
 	session.mu.Lock()
 	root := session.runtimeScroll.Root
 	session.mu.Unlock()
-	return session.runtimeBackend.OpenConsole(ctx, root, procedure)
+	return backend.OpenConsole(ctx, root, procedure)
 }
 
 func (s *RuntimeSession) consoles() map[string]domain.Console {

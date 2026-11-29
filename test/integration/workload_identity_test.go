@@ -113,7 +113,7 @@ func TestWorkloadIdentityRealRuntime(t *testing.T) {
 	defer listener.Close()
 	port := listener.Addr().(*net.TCPAddr).Port
 	workloadAPIURL := fmt.Sprintf("http://host.docker.internal:%d", port)
-	supervisor, err := appservices.NewRuntimeSupervisor(runtime.Store, coreservices.NewRuntimeScrollManager(runtime.Store), runtime, workloadAPIURL)
+	supervisor, err := appservices.NewRuntimeSupervisor(runtime.Store, coreservices.NewRuntimeScrollManager(runtime.Store), runtime, workloadAPIURL, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -364,7 +364,7 @@ commands:
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := appservices.NewRuntimeSupervisor(reattached.Store, coreservices.NewRuntimeScrollManager(reattached.Store), reattached, workloadAPIURL)
+	second, err := appservices.NewRuntimeSupervisor(reattached.Store, coreservices.NewRuntimeScrollManager(reattached.Store), reattached, workloadAPIURL, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
