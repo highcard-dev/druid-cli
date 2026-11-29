@@ -156,7 +156,7 @@ func (s *RuntimeSession) Backup(ctx context.Context, artifact string, registryCr
 	s.mu.Lock()
 	root := s.runtimeScroll.Root
 	s.mu.Unlock()
-	return s.runtimeBackend.BackupRuntime(ctx, root, artifact, registryCredentials, true)
+	return s.runtimeBackend.BackupRuntime(ctx, root, artifact, registryCredentials)
 }
 
 func (s *RuntimeSession) ApplyRestore(materialized *ports.RuntimeMaterialization) error {
@@ -202,6 +202,7 @@ func (s *RuntimeSession) ApplyRestore(materialized *ports.RuntimeMaterialization
 	s.runtimeScroll.ArtifactDigest = materialized.ArtifactDigest
 	s.runtimeScroll.Root = root
 	s.runtimeScroll.ScrollName = scrollService.GetCurrent().Name
+	s.runtimeScroll.Secrets.AcceptManifest(scrollService.GetFile())
 	s.runtimeScroll.ScrollYAML = string(scrollYAML)
 	s.runtimeScroll.InstalledReleaseState = domain.InstalledReleaseReady
 	s.runtimeScroll.Routing = routing

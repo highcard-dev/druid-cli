@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"io"
 	"os"
 	"strings"
 	"testing"
@@ -203,4 +204,8 @@ func (f *fakeRoutingDaemon) GetScrollUIPackages(ctx context.Context, id string) 
 
 func (f *fakeRoutingDaemon) PublishScrollUIPackage(ctx context.Context, id string, scope string, withBuild bool) (*api.RuntimeScroll, error) {
 	return &api.RuntimeScroll{Id: id, Status: api.RuntimeScrollStatusCreated}, nil
+}
+
+func (*fakeRoutingDaemon) ReplaceDeploymentSecrets(context.Context, string, io.Reader) error {
+	return nil
 }

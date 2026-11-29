@@ -2,6 +2,7 @@ package services
 
 import (
 	"errors"
+	"fmt"
 
 	"github.com/highcard-dev/daemon/internal/core/domain"
 	"github.com/highcard-dev/daemon/internal/core/ports"
@@ -11,8 +12,11 @@ import (
 )
 
 func (s *RuntimeSession) runCommand(cmd string, extraEnv ...map[string]map[string]string) error {
-	command, err := s.scrollService.GetCommand(cmd)
+	s.mu.Lock()
+	scrollService := s.scrollService
+	command, err := scrollService.GetCommand(cmd)
 	if err != nil {
+		s.mu.Unlock()
 		return err
 	}
 
@@ -21,19 +25,24 @@ func (s *RuntimeSession) runCommand(cmd string, extraEnv ...map[string]map[strin
 		zap.String("runMode", string(command.Run)),
 	)
 
-	s.mu.Lock()
 	root := s.runtimeScroll.Root
 	scrollID := s.runtimeScroll.ID
 	scrollName := s.runtimeScroll.ScrollName
 	routing := make([]domain.RuntimeRouteAssignment, len(s.runtimeScroll.Routing))
 	copy(routing, s.runtimeScroll.Routing)
 	reservations := append([]domain.Port(nil), s.runtimeScroll.ReservedPorts...)
+	secretState := domain.RuntimeSecretState{}
+	if s.runtimeScroll.Secrets.ManifestCommands[cmd] {
+		secretState = s.runtimeScroll.Secrets
+		secretState.ManifestCommands = nil
+	}
+	digest := s.runtimeScroll.ArtifactDigest
 	s.mu.Unlock()
 
 	if root == "" {
-		root = s.scrollService.GetCwd()
+		root = scrollService.GetCwd()
 	}
-	file := s.scrollService.GetFile()
+	file := scrollService.GetFile()
 	mergedPorts, err := mergeRuntimePorts(file.Ports, reservations)
 	if err != nil {
 		s.setCommandProcedureStatus(cmd, command, domain.ScrollLockStatusError, nil)
@@ -78,8 +87,18 @@ func (s *RuntimeSession) runCommand(cmd string, extraEnv ...map[string]map[strin
 			procedureEnv[procedure][key] = value
 		}
 	}
+	for _, values := range procedureEnv {
+		for _, secret := range secretState.Declarations {
+			if _, conflict := values[secret.Name]; conflict {
+				s.setCommandProcedureStatus(cmd, command, domain.ScrollLockStatusError, nil)
+				return fmt.Errorf("environment conflicts with deployment secret %s", secret.Name)
+			}
+		}
+	}
 	exitCode, err := s.runtimeBackend.RunCommand(ports.RuntimeCommand{
 		WorkloadAPIURL: s.workloadAPIURL,
+		Secrets:        secretState,
+		ArtifactDigest: digest,
 		Name:           cmd,
 		ScrollID:       scrollID,
 		Command:        command,

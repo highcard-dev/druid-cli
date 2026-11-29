@@ -14,6 +14,7 @@ import (
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/go-connections/nat"
 	"github.com/highcard-dev/daemon/internal/core/domain"
+	"github.com/highcard-dev/daemon/internal/routing"
 )
 
 func (b *Backend) ExpectedPorts(root string, commands map[string]*domain.CommandInstructionSet, ports []domain.Port) ([]domain.RuntimePortStatus, error) {
@@ -52,55 +53,12 @@ func (b *Backend) ResolveProcedureDNSName(root, portName string) (string, error)
 }
 
 func (b *Backend) RoutingTargets(root string, commands map[string]*domain.CommandInstructionSet, ports []domain.Port) ([]domain.RuntimeRoutingTarget, error) {
-	portsByName := portsByName(ports)
-	targets := []domain.RuntimeRoutingTarget{}
-	seen := map[string]struct{}{}
-	commandNames := make([]string, 0, len(commands))
-	for commandName := range commands {
-		commandNames = append(commandNames, commandName)
-	}
-	sort.Strings(commandNames)
-	for _, commandName := range commandNames {
-		command := commands[commandName]
-		if command == nil {
-			continue
+	return routing.TargetsFromPorts(commands, ports, func(target *domain.RuntimeRoutingTarget, commandName string, procedureIndex int) {
+		target.Protocol = normalizeProtocol(target.Protocol)
+		if procedureIndex >= 0 {
+			target.ServiceName = ContainerName(root, procedureResourceName(commandName, procedureIndex))
 		}
-		for idx, procedure := range command.Procedures {
-			if procedure == nil || len(procedure.ExpectedPorts) == 0 {
-				continue
-			}
-			procedureName := domain.ProcedureName(commandName, idx, procedure)
-			serviceName := ContainerName(root, procedureResourceName(commandName, idx))
-			for _, expectedPort := range procedure.ExpectedPorts {
-				if _, ok := seen[expectedPort.Name]; ok {
-					continue
-				}
-				port := portsByName[expectedPort.Name]
-				seen[expectedPort.Name] = struct{}{}
-				targets = append(targets, domain.RuntimeRoutingTarget{
-					Name:        expectedPort.Name,
-					Procedure:   procedureName,
-					PortName:    expectedPort.Name,
-					Port:        port.Port,
-					Protocol:    normalizeProtocol(port.Protocol),
-					ServiceName: serviceName,
-				})
-			}
-		}
-	}
-	for _, port := range ports {
-		if _, ok := seen[port.Name]; ok {
-			continue
-		}
-		targets = append(targets, domain.RuntimeRoutingTarget{
-			Name:     port.Name,
-			PortName: port.Name,
-			Port:     port.Port,
-			Protocol: normalizeProtocol(port.Protocol),
-		})
-	}
-	sort.Slice(targets, func(i, j int) bool { return targets[i].Name < targets[j].Name })
-	return targets, nil
+	}), nil
 }
 
 type containerTraffic struct {

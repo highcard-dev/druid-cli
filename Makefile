@@ -14,14 +14,14 @@ DRUID_WORKER_CALLBACK_URL ?= http://host.docker.internal:8083
 WSL_HOST_IP ?= $(word 1,$(shell hostname -I 2>/dev/null))
 DRUID_WORKER_CALLBACK_URL_WINDOWS ?= http://$(WSL_HOST_IP):8083
 DRUID_WATCH_ARGS ?= daemon --runtime kubernetes --listen 127.0.0.1:8081 --public-listen 127.0.0.1:8082 --worker-callback-listen $(DRUID_WORKER_CALLBACK_LISTEN) --worker-callback-url $(DRUID_WORKER_CALLBACK_URL) --unsafe-allow-unauthenticated-management --unsafe-allow-unauthenticated-public --k8s-namespace $(DRUID_K8S_NAMESPACE) --k8s-pull-image $(DRUID_K8S_PULL_IMAGE)
-export DRUID_K8S_UI_S3_BUCKET ?= druid-ui
+export DRUID_UI_S3_BUCKET ?= druid-ui
 export DRUID_WORKLOAD_API_URL ?= http://host.docker.internal:8082
 DRUID_AUTH_JWKS_URL ?= http://127.0.0.1:3010/v2/jwks
-export DRUID_K8S_UI_S3_PUBLIC_BASE_URL ?= http://127.0.0.1:9000/druid-ui
-export DRUID_K8S_UI_S3_REGION ?= us-east-1
-export DRUID_K8S_UI_S3_ENDPOINT ?= http://host.docker.internal:9000
-export DRUID_K8S_UI_S3_ACCESS_KEY ?= druid
-export DRUID_K8S_UI_S3_SECRET_KEY ?= druidpassword
+export DRUID_UI_S3_PUBLIC_BASE_URL ?= http://127.0.0.1:9000/druid-ui
+export DRUID_UI_S3_REGION ?= us-east-1
+export DRUID_UI_S3_ENDPOINT ?= http://host.docker.internal:9000
+export DRUID_UI_S3_ACCESS_KEY ?= druid
+export DRUID_UI_S3_SECRET_KEY ?= druidpassword
 
 generate-api: ## Generate API types from OpenAPI spec
 	@echo "Generating API types from OpenAPI spec..."
@@ -101,9 +101,11 @@ test-integration: test-integration-docker test-integration-kubernetes
 
 test-integration-docker:
 	go test -count=1 -timeout $(INTEGRATION_TIMEOUT) -tags='integration docker' -v ./test/integration/docker
+	DRUID_TEST_SECRET_RUNTIME=docker go test -count=1 -timeout $(INTEGRATION_TIMEOUT) -tags=integration -run '^TestDeploymentSecretLifecycleRealRuntime$$' ./test/integration
 
 test-integration-kubernetes: kind-integration-up
 	go test -count=1 -timeout $(INTEGRATION_TIMEOUT) -tags='integration kubernetes' -v ./test/integration/kubernetes
+	KUBECONFIG="$${KUBECONFIG:-$$HOME/.kube/config}" DRUID_TEST_SECRET_RUNTIME=kubernetes go test -count=1 -timeout $(INTEGRATION_TIMEOUT) -tags=integration -run '^TestDeploymentSecretLifecycleRealRuntime$$' ./test/integration
 
 kind-integration-up:
 	@command -v kind >/dev/null 2>&1 || (echo "Installing kind $(KIND_VERSION)..." && go install sigs.k8s.io/kind@$(KIND_VERSION))

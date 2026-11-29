@@ -53,6 +53,21 @@ druid describe <id>
 
 For examples, omit `[name]` so each scroll derives its own id from `scroll.yaml`.
 
+### UI package storage
+
+The daemon owns S3 configuration and upload signing for both runtime backends.
+Configure `--ui-s3-bucket`, `--ui-s3-public-base-url`, `--ui-s3-region`,
+`--ui-s3-access-key`, and `--ui-s3-secret-key`. Optional settings are
+`--ui-s3-endpoint`, `--ui-s3-prefix`, and `--ui-s3-session-token`.
+The corresponding environment variables use `DRUID_UI_S3_` followed by
+`BUCKET`, `PUBLIC_BASE_URL`, `REGION`, `ACCESS_KEY`, `SECRET_KEY`, `ENDPOINT`,
+`PREFIX`, or `SESSION_TOKEN`; explicit flags take precedence.
+
+Objects are stored at `<prefix>/<namespace>/<runtime>/<scope>/<request>/app.wasm`.
+The namespace is `docker` for Docker deployments and the deployment's Kubernetes
+namespace for Kubernetes deployments. Runtime backends execute the upload command
+with a short-lived signed URL and never receive the S3 credentials.
+
 ### Dependency based command runner
 
 The way commands are handled is described in the `scroll.yaml` and is similar to how Github Actions work, with support for long-running container commands.
@@ -128,6 +143,32 @@ ports:
 ```
 
 Here `events` has no public routing target, Ingress, or Docker host binding. Developer tools have separate reserved ports: webdav (HTTP 8084), vscode (HTTP 3333), ssh (TCP 2222) and openhands (HTTP 8000). To give the entire deployment zero public targets, mark those four names private at their existing protocols and numbers as well. For existing deployments, upgrade the operator first so it can withdraw the last external reservation and Ingress. Then upgrade the daemon before switching a published port to private.
+
+### Deployment secrets
+
+Declare the environment names your deployed Scroll consumes in `scroll.yaml`. Descriptions and literal defaults are public artifact metadata.
+
+```yaml
+secrets:
+  - name: DATABASE_PASSWORD
+    description: Password for the deployment's database user
+  - name: LOG_LEVEL
+    default: info
+```
+
+Every container procedure from the installed Scroll receives these names. Adding or replacing a command through the API gives that command an ordinary environment without deployment secrets. A deployment override takes precedence over its default, including an explicitly empty string. A required key without a value blocks new launches and appears by name in the error. Restart the deployment to apply a rotation to serving processes.
+
+Once the runtime record exists, replace the deployment’s overrides through the local daemon:
+
+```sh
+druid secrets replace <deployment-id> < overrides.json
+```
+
+The input is a JSON string map such as `{"DATABASE_PASSWORD":"example","LOG_LEVEL":""}`. Each write replaces the map. Sending `{}` clears it. The command reads standard input so values can be piped from a secret manager.
+
+A remote client can send the same map to `PUT /{id}/api/v1/secrets` on the daemon’s public API using the deployment owner’s bearer token over HTTPS. `GET /{id}/api/v1/secrets` returns declarations and the names of configured overrides. Override values are write-only. For local administration, the CLI uses the owner-only daemon management socket.
+
+Kubernetes stores overrides in a daemon-managed Secret owned by the runtime’s PVC and injects override values with `secretKeyRef`. Docker stores the map in a mode-0600 file outside workload roots and injects values as container environment variables. Host administrators can inspect Docker container environments.
 
 ## Documentation
 

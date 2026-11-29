@@ -134,6 +134,10 @@ func (b *Backend) containerFailureError(ctx context.Context, id string, name str
 		oomKilled = inspected.State.OOMKilled
 		dockerError = inspected.State.Error
 	}
+	if inspectErr != nil || inspected.Config == nil || inspected.Config.Labels["druid.secret-env"] == "true" {
+		// The container's diagnostic strings may include its environment.
+		return errors.New(dockerContainerFailureMessage(name, id, imageRef, exitCode, oomKilled, "", ""))
+	}
 	tail := b.containerLogTail(ctx, id, 4096)
 	return errors.New(dockerContainerFailureMessage(name, id, imageRef, exitCode, oomKilled, dockerError, tail))
 }

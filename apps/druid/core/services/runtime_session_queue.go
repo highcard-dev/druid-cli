@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/highcard-dev/daemon/internal/core/domain"
@@ -93,6 +94,8 @@ func (s *RuntimeSession) enqueueQueueItem(cmd string, options coreservices.AddIt
 	if options.Wait {
 		doneChan = make(chan struct{})
 	}
+	// Both the queue and the persisted status outlive the HTTP request.
+	cmd = strings.Clone(cmd)
 	item = &runtimeQueueItem{doneChan: doneChan, procedureEnv: procedureEnv}
 	s.queue[cmd] = item
 	s.setQueueStatusLocked(cmd, item, domain.ScrollLockStatusWaiting, nil)

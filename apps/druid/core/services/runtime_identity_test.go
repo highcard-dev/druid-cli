@@ -54,7 +54,7 @@ func TestSupervisorConfiguresWorkloadURLDuringConstruction(t *testing.T) {
 				t.Fatal("workload URL was not configured before backend creation")
 			}
 			return podIdentityBackend{}, nil
-		}), base)
+		}), base, nil)
 		if err != nil || supervisor.workloadAPIURL != strings.TrimRight(base, "/") {
 			t.Fatalf("base=%q supervisor=%+v err=%v", base, supervisor, err)
 		}
@@ -65,7 +65,7 @@ func TestSupervisorConfiguresWorkloadURLDuringConstruction(t *testing.T) {
 				t.Fatal("invalid configuration reached backend creation")
 				return nil, nil
 			})
-			if _, err := NewRuntimeSupervisor(nil, nil, factory, base); err == nil {
+			if _, err := NewRuntimeSupervisor(nil, nil, factory, base, nil); err == nil {
 				t.Fatal("invalid workload URL accepted")
 			}
 		})
@@ -74,7 +74,7 @@ func TestSupervisorConfiguresWorkloadURLDuringConstruction(t *testing.T) {
 
 func TestCommandAuthenticationNeedsNoDaemonState(t *testing.T) {
 	backend := podIdentityBackend{record: workloadidentity.Identity{DeploymentID: "deployment", Permissions: []string{"commands:list"}}}
-	supervisor, err := NewRuntimeSupervisor(nil, nil, ports.RuntimeBackendFactoryFunc(func(ports.ProcedureStatusObserver) (ports.RuntimeBackendInterface, error) { return backend, nil }), "")
+	supervisor, err := NewRuntimeSupervisor(nil, nil, ports.RuntimeBackendFactoryFunc(func(ports.ProcedureStatusObserver) (ports.RuntimeBackendInterface, error) { return backend, nil }), "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestCommandAuthenticationNeedsNoDaemonState(t *testing.T) {
 
 func TestDockerToolsIgnoreCredentialsPermissionsAndDeploymentBinding(t *testing.T) {
 	backend := podIdentityBackend{name: "docker"}
-	supervisor, err := NewRuntimeSupervisor(nil, nil, ports.RuntimeBackendFactoryFunc(func(ports.ProcedureStatusObserver) (ports.RuntimeBackendInterface, error) { return backend, nil }), "")
+	supervisor, err := NewRuntimeSupervisor(nil, nil, ports.RuntimeBackendFactoryFunc(func(ports.ProcedureStatusObserver) (ports.RuntimeBackendInterface, error) { return backend, nil }), "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

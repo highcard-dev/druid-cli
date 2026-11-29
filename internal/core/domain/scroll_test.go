@@ -1,6 +1,8 @@
 package domain
 
 import (
+	"encoding/json"
+	"gopkg.in/yaml.v2"
 	"strings"
 	"testing"
 
@@ -25,23 +27,23 @@ func TestProcedureDefaultsToContainer(t *testing.T) {
 
 func TestPrivateUIPackagePathValidation(t *testing.T) {
 	valid := testScroll(t, &Procedure{Image: "alpine:3.20"})
-	valid.UI = &UIDeclaration{Private: &UIPackageDeclaration{WASM: "private/dist/app.wasm", OpenUI: "private/view.openui"}}
+	valid.UI = &UIDeclaration{Private: &UIPackageDeclaration{WASM: "private/dist/app.wasm"}}
 	if err := valid.Validate(false); err != nil {
 		t.Fatalf("Validate() valid UI error = %v", err)
 	}
 
 	for _, invalidPath := range []string{"", "../private/app.wasm", "public/app.wasm", "private/app.js"} {
 		scroll := testScroll(t, &Procedure{Image: "alpine:3.20"})
-		scroll.UI = &UIDeclaration{Private: &UIPackageDeclaration{WASM: invalidPath, OpenUI: "private/view.openui"}}
+		scroll.UI = &UIDeclaration{Private: &UIPackageDeclaration{WASM: invalidPath}}
 		if err := scroll.Validate(false); err == nil {
 			t.Fatalf("Validate() path %q error = nil", invalidPath)
 		}
 	}
 }
 
-func TestUIRequiresDocumentAndExistingBuildCommand(t *testing.T) {
+func TestUIRequiresExistingBuildCommand(t *testing.T) {
 	scroll := testScroll(t, &Procedure{Image: "alpine:3.20"})
-	declaration := &UIPackageDeclaration{WASM: "private/artifact.wasm", OpenUI: "private/templates/view.openui"}
+	declaration := &UIPackageDeclaration{WASM: "private/artifact.wasm"}
 	scroll.UI = &UIDeclaration{Private: declaration}
 	if err := scroll.Validate(false); err != nil {
 		t.Fatal(err)
@@ -51,12 +53,7 @@ func TestUIRequiresDocumentAndExistingBuildCommand(t *testing.T) {
 		t.Fatal("accepted missing buildcommand")
 	}
 	declaration.BuildCommand = ""
-	for _, invalid := range []string{"", "public/view.openui", "../view.openui", "private/../view.openui", "private/view.json"} {
-		declaration.OpenUI = invalid
-		if err := scroll.Validate(false); err == nil {
-			t.Fatalf("accepted document path %q", invalid)
-		}
-	}
+
 }
 
 func TestSignalProcedureValidation(t *testing.T) {
@@ -74,9 +71,9 @@ func TestSignalProcedureValidation(t *testing.T) {
 func TestPublicUIAndCombinedDeclarations(t *testing.T) {
 	for _, private := range []bool{false, true} {
 		scroll := testScroll(t, &Procedure{Image: "alpine:3.20"})
-		scroll.UI = &UIDeclaration{Public: &UIPackageDeclaration{WASM: "public/custom/app.wasm", OpenUI: "public/view.openui"}}
+		scroll.UI = &UIDeclaration{Public: &UIPackageDeclaration{WASM: "public/custom/app.wasm"}}
 		if private {
-			scroll.UI.Private = &UIPackageDeclaration{WASM: "private/dist/app.wasm", OpenUI: "private/view.openui"}
+			scroll.UI.Private = &UIPackageDeclaration{WASM: "private/dist/app.wasm"}
 		}
 		if err := scroll.Validate(false); err != nil {
 			t.Fatal(err)
@@ -222,5 +219,21 @@ func TestPortVisibility(t *testing.T) {
 		if err := s.Validate(false); (err == nil) != tc.valid {
 			t.Errorf("visibility %q port %d: %v", tc.visibility, tc.port, err)
 		}
+	}
+}
+
+func TestLegacyUIDeclarationsRequireRebuild(t *testing.T) {
+	for _, source := range []string{
+		"wasm: private/app.wasm\nopenui: private/app.openui\n",
+		"wasm: private/app.wasm\nopenui: \"\"\n",
+	} {
+		var declaration UIPackageDeclaration
+		if err := yaml.Unmarshal([]byte(source), &declaration); err == nil || !strings.Contains(err.Error(), "rebuild with --document") {
+			t.Fatalf("legacy YAML accepted: %v", err)
+		}
+	}
+	var declaration UIPackageDeclaration
+	if err := json.Unmarshal([]byte(`{"wasm":"private/app.wasm","openui":"private/app.openui"}`), &declaration); err == nil {
+		t.Fatal("legacy JSON accepted")
 	}
 }

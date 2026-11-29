@@ -1631,7 +1631,7 @@ func TestDeleteRuntimePurgesServicesAndDataWhenRequested(t *testing.T) {
 }
 
 func TestBackupJobSpecUsesRuntimePVCAndRegistryEnv(t *testing.T) {
-	backup := backupJobSpec("druid", "backup", "runtime-pvc", "druid-cli:test", "registry.local/scroll:backup", "registry-secret", "", true, true)
+	backup := backupJobSpec("druid", "backup", "runtime-pvc", "druid-cli:test", "registry.local/scroll:backup", "registry-secret", "", true)
 	assertFinishedJobTTL(t, backup)
 	if backup.Spec.Template.Spec.Containers[0].Command[1] != "push" {
 		t.Fatalf("backup command = %#v", backup.Spec.Template.Spec.Containers[0].Command)
@@ -1700,7 +1700,7 @@ func TestSignalDeletesPersistentStatefulSetAndPods(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := backend.Signal("", "start", "SIGKILL", root); err != nil {
+	if err := backend.signal(root, "start", "SIGKILL"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := client.AppsV1().StatefulSets("druid").Get(context.Background(), name, metav1.GetOptions{}); !apierrors.IsNotFound(err) {

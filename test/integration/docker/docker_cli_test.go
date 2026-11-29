@@ -23,6 +23,16 @@ func TestDockerBackendCLIComplexLifecycle(t *testing.T) {
 	callbackPort := e2e.FreePort(t)
 	name := fmt.Sprintf("docker-cli-%d", time.Now().UnixNano())
 	fixture := e2e.WriteFixture(t, filepath.Join(t.TempDir(), "scroll"), name, port, routePort)
+	manifest, err := os.OpenFile(filepath.Join(fixture.Dir, "scroll.yaml"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manifest.WriteString("\nsecrets: [{name: FIXTURE_KEY}]\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := manifest.Close(); err != nil {
+		t.Fatal(err)
+	}
 	workerImage := e2e.BuildDockerImage(t, "druid-cli-e2e:"+name)
 	containerHost := e2e.DockerHostAddress(t)
 
@@ -48,6 +58,9 @@ func TestDockerBackendCLIComplexLifecycle(t *testing.T) {
 		t.Fatalf("created status = %s, want created", created.Status)
 	}
 
+	secretRoute := "/api/v1/scrolls/" + created.ID + "/secrets"
+	first := `{"FIXTURE_KEY":"fixture-initial"}`
+	e2e.UnixJSONRequest(t, socket, http.MethodPut, secretRoute, first, http.StatusNoContent)
 	started := e2e.RunClientJSON[e2e.RuntimeScroll](t, bins, socket, "start", created.ID)
 	if started.Status != "running" {
 		t.Fatalf("started status = %s, want running", started.Status)
@@ -59,6 +72,11 @@ func TestDockerBackendCLIComplexLifecycle(t *testing.T) {
 		t.Fatalf("USER_ENV = %q, want fixture", env["USER_ENV"])
 	}
 
+	if env["FIXTURE_KEY"] != "fixture-initial" {
+		t.Fatal("serving container did not receive initial override")
+	}
+	second := `{"FIXTURE_KEY":"fixture-rotated"}`
+	e2e.UnixJSONRequest(t, socket, http.MethodPut, secretRoute, second, http.StatusNoContent)
 	_ = e2e.RunClientJSON[[]e2e.RuntimePortStatus](t, bins, socket, "ports", created.ID)
 	_ = e2e.WaitHTTP(t, fmt.Sprintf("http://127.0.0.1:%d/index.txt", fixture.RoutePort))
 	time.Sleep(500 * time.Millisecond)
@@ -76,6 +94,12 @@ func TestDockerBackendCLIComplexLifecycle(t *testing.T) {
 		t.Fatalf("record USER_ENV = %q, want finite", recordEnv["USER_ENV"])
 	}
 
+	if recordEnv["FIXTURE_KEY"] != "fixture-rotated" {
+		t.Fatal("new command did not receive rotated override")
+	}
+	if stillServing := e2e.ParseEnv(e2e.WaitHTTP(t, fmt.Sprintf("http://127.0.0.1:%d/env.txt", fixture.RoutePort))); stillServing["FIXTURE_KEY"] != "fixture-initial" {
+		t.Fatal("rotation replaced a serving container")
+	}
 	e2e.RunClient(t, bins, socket, "stop", created.ID)
 	waitDockerContainersGone(t, fixture.ServeProc, fixture.RecordProc)
 	deleted := e2e.UnixJSONRequest(t, socket, http.MethodDelete, "/api/v1/scrolls/"+created.ID+"?purge_data=true", "")

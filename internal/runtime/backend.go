@@ -56,6 +56,7 @@ func NewRuntime(name string, stateDir string, opts ...Option) (*Runtime, error) 
 		if err != nil {
 			return nil, err
 		}
+		options.Docker.StateDir = store.StateDir()
 		return &Runtime{
 			Store: dockerRuntimeStore{RuntimeScrollStore: store, config: options.Docker.WithDefaults()},
 			create: func(observer ports.ProcedureStatusObserver) (ports.RuntimeBackendInterface, error) {
