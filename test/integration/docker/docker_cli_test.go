@@ -12,7 +12,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/highcard-dev/daemon/internal/core/domain"
+	"github.com/highcard-dev/daemon/internal/core/ports"
+	dockerruntime "github.com/highcard-dev/daemon/internal/runtime/docker"
+	"github.com/highcard-dev/daemon/internal/utils/logger"
 	"github.com/highcard-dev/daemon/test/integration/internal/e2e"
+	"go.uber.org/zap"
 )
 
 func TestDockerBackendCLIComplexLifecycle(t *testing.T) {
@@ -401,4 +406,44 @@ func waitDockerContainersGone(t *testing.T, labels ...string) {
 		time.Sleep(500 * time.Millisecond)
 	}
 	t.Fatalf("docker containers still exist for labels %v", labels)
+}
+
+func TestDockerRunsOneReplica(t *testing.T) {
+	e2e.RequireDocker(t)
+	backend, err := dockerruntime.New(ports.ProcedureStatusObserverFunc(func(ports.ProcedureStatusUpdate) {}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	logs := logger.SetupLogsCapture()
+	for _, tc := range []struct {
+		count    int32
+		warnings int
+	}{{0, 1}, {1, 0}, {3, 1}} {
+		t.Run(fmt.Sprint(tc.count), func(t *testing.T) {
+			id := fmt.Sprintf("replicas-%d", time.Now().UnixNano())
+			root := backend.RootRef(id, "")
+			t.Cleanup(func() {
+				if err := backend.StopRuntime(root); err != nil {
+					t.Error(err)
+				}
+			})
+			_, err := backend.RunCommand(ports.RuntimeCommand{
+				ScrollID: id, Root: root, Name: id,
+				Command: &domain.CommandInstructionSet{Run: domain.RunModePersistent, Procedures: []*domain.Procedure{
+					{Image: "busybox:1.36", Command: []string{"sleep", "300"}, Replicas: &tc.count},
+				}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			running := e2e.Run(t, "docker", "ps", "-q", "--filter", "label=druid.command="+id)
+			if got := len(strings.Fields(running)); got != 1 {
+				t.Errorf("running containers = %d, want 1", got)
+			}
+			warnings := logs.FilterLevelExact(zap.WarnLevel).FilterField(zap.String("scroll_id", id))
+			if warnings.Len() != tc.warnings || warnings.FilterField(zap.Int32("requested_replicas", tc.count)).Len() != tc.warnings {
+				t.Errorf("unexpected warnings for %d replicas: %v", tc.count, warnings.All())
+			}
+		})
+	}
 }

@@ -334,6 +334,7 @@ func TestProcedureStatefulSetSpecBuildsPersistentWorkload(t *testing.T) {
 
 func TestPersistentStatefulSetRunsEarlierProceduresAsInitContainers(t *testing.T) {
 	root := ref("druid", "druid-minecraft-data")
+	replicas := int32(3)
 	command := &domain.CommandInstructionSet{Run: domain.RunModePersistent, Procedures: []*domain.Procedure{
 		{
 			Id:            ptrString("coldstart"),
@@ -344,6 +345,7 @@ func TestPersistentStatefulSetRunsEarlierProceduresAsInitContainers(t *testing.T
 		},
 		{
 			Id:            ptrString("start"),
+			Replicas:      &replicas,
 			Image:         "eclipse-temurin:21-jre",
 			Command:       []string{"sh", "./start.sh"},
 			ExpectedPorts: []domain.ExpectedPort{{Name: "main"}, {Name: "rcon"}},
@@ -356,6 +358,9 @@ func TestPersistentStatefulSetRunsEarlierProceduresAsInitContainers(t *testing.T
 	}, "registry-secret")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if statefulSet.Spec.Replicas == nil || *statefulSet.Spec.Replicas != replicas {
+		t.Fatalf("replicas = %v, want %d", statefulSet.Spec.Replicas, replicas)
 	}
 	pod := statefulSet.Spec.Template.Spec
 	if len(pod.InitContainers) != 1 || pod.InitContainers[0].Name != "init-coldstart" || pod.InitContainers[0].Image != "druid:local" {

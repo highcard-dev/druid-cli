@@ -17,6 +17,14 @@ import (
 func (b *Backend) RunCommand(command ports.RuntimeCommand) (*int, error) {
 	for idx, procedure := range command.Command.Procedures {
 		procedureName := domain.ProcedureName(command.Name, idx, procedure)
+		if procedure.Replicas != nil && *procedure.Replicas != 1 {
+			logger.Log().Warn("Docker will run one replica",
+				zap.String("scroll_id", command.ScrollID),
+				zap.String("command", command.Name),
+				zap.String("procedure", procedureName),
+				zap.Int32("requested_replicas", *procedure.Replicas),
+			)
+		}
 		if len(command.ReadinessPorts) > 0 {
 			routed := *procedure
 			routed.ExpectedPorts = procedure.RoutablePorts(command.ReadinessPorts, command.Command.Run != domain.RunModePersistent)

@@ -20,6 +20,8 @@ func createCommandTool() *mcp.Tool {
 	// The runtime accepts omitted ignore_failure as false.
 	procedure := procedures.Items
 	procedure.Required = nil
+	minimumReplicas := float64(0)
+	procedure.Properties["replicas"].Minimum = &minimumReplicas
 	procedure.Properties["type"].Enum = []any{string(domain.ProcedureTypeContainer), string(domain.ProcedureTypeSignal)}
 	run := instructions.Properties["run"]
 	run.Enum = []any{string(domain.RunModeAlways), string(domain.RunModeOnce), string(domain.RunModeRestart), string(domain.RunModePersistent)}

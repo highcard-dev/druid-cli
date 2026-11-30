@@ -123,6 +123,7 @@ type Procedure struct {
 	Id                *string                 `yaml:"id,omitempty" json:"id,omitempty" jsonschema:"Optional unique procedure identifier, not name. Omission uses command.index."`
 	IgnoreFailure     bool                    `yaml:"ignore_failure" json:"ignore_failure"`
 	Image             string                  `yaml:"image,omitempty" json:"image,omitempty" jsonschema:"Container image, required for container procedures."`
+	Replicas          *int32                  `yaml:"replicas,omitempty" json:"replicas,omitempty" jsonschema:"Desired StatefulSet pod count on the final container of a persistent command. Defaults to one. Docker runs one replica and warns if another count is requested."`
 	Command           []string                `yaml:"command,omitempty" json:"command,omitempty" jsonschema:"Executable and arguments as a string array, not a command string. For shell syntax, explicitly invoke sh -c."`
 	WorkingDir        string                  `yaml:"working_dir,omitempty" json:"working_dir,omitempty"`
 	Env               map[string]string       `yaml:"env,omitempty" json:"env,omitempty" jsonschema:"Environment variables as a string-to-string map."`
@@ -393,6 +394,14 @@ func (sc *Scroll) Validate(strict bool) error {
 		for idx, p := range cis.Procedures {
 			if p == nil {
 				return fmt.Errorf("procedure is required")
+			}
+			if p.Replicas != nil {
+				if cis.Run != RunModePersistent || idx != len(cis.Procedures)-1 || !p.IsContainer() {
+					return fmt.Errorf("replicas requires the final container procedure of a persistent command")
+				}
+				if *p.Replicas < 0 {
+					return fmt.Errorf("replicas cannot be negative")
+				}
 			}
 			if p.Mode != "" {
 				return fmt.Errorf("procedure field mode is unsupported; use type: container or type: signal")
