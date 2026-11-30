@@ -1168,8 +1168,8 @@ func TestRuntimeSupervisorBackupStopsAndRestartsRunningScroll(t *testing.T) {
 	if backend.stopRoot != runtimeScroll.Root {
 		t.Fatalf("stop root = %q, want %q", backend.stopRoot, runtimeScroll.Root)
 	}
-	if backend.backupRoot != runtimeScroll.Root || backend.backupArtifact != "registry.local/backups:1" || !backend.backupPreserveReleaseManifest {
-		t.Fatalf("backup = root=%q artifact=%q preserve=%t", backend.backupRoot, backend.backupArtifact, backend.backupPreserveReleaseManifest)
+	if backend.backupRoot != runtimeScroll.Root || backend.backupArtifact != "registry.local/backups:1" {
+		t.Fatalf("backup = root=%q artifact=%q", backend.backupRoot, backend.backupArtifact)
 	}
 	if backedUp.Status != domain.RuntimeScrollStatusRunning {
 		t.Fatalf("backup status = %s, want running", backedUp.Status)
@@ -1610,34 +1610,33 @@ func newRuntimeSessionForTest(t *testing.T, commands map[string]domain.LockStatu
 }
 
 type fakeWorkerBackend struct {
-	callbacks                     *WorkerCallbackManager
-	procedureStatusObserver       ports.ProcedureStatusObserver
-	procedureStatusUpdates        []ports.ProcedureStatusUpdate
-	scrollYAML                    string
-	digest                        string
-	workerErr                     error
-	workerDone                    <-chan error
-	workerResult                  *ports.RuntimeWorkerResult
-	action                        ports.RuntimeWorkerAction
-	stopRoot                      string
-	deleteRoot                    string
-	backupRoot                    string
-	backupArtifact                string
-	backupPreserveReleaseManifest bool
-	backupErr                     error
-	backupStarted                 chan struct{}
-	backupRelease                 <-chan struct{}
-	spawnCount                    int
-	runCommand                    func(ports.RuntimeCommand) (*int, error)
-	stopRuntime                   func(string) error
-	console                       io.ReadWriteCloser
-	consoleRoot                   string
-	consoleProcedure              string
+	callbacks               *WorkerCallbackManager
+	procedureStatusObserver ports.ProcedureStatusObserver
+	procedureStatusUpdates  []ports.ProcedureStatusUpdate
+	scrollYAML              string
+	digest                  string
+	workerErr               error
+	workerDone              <-chan error
+	workerResult            *ports.RuntimeWorkerResult
+	action                  ports.RuntimeWorkerAction
+	stopRoot                string
+	deleteRoot              string
+	backupRoot              string
+	backupArtifact          string
+	backupErr               error
+	backupStarted           chan struct{}
+	backupRelease           <-chan struct{}
+	spawnCount              int
+	runCommand              func(ports.RuntimeCommand) (*int, error)
+	stopRuntime             func(string) error
+	console                 io.ReadWriteCloser
+	consoleRoot             string
+	consoleProcedure        string
 }
 
 func newRuntimeSupervisorForTest(t *testing.T, store ports.RuntimeScrollStore, manager *coreservices.RuntimeScrollManager, factory ports.RuntimeBackendFactory) *RuntimeSupervisor {
 	t.Helper()
-	supervisor, err := NewRuntimeSupervisor(store, manager, factory, "")
+	supervisor, err := NewRuntimeSupervisor(store, manager, factory, "", fakeUIPackageStorage{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1678,12 +1677,18 @@ func (f *fakeWorkerBackend) RunCommand(command ports.RuntimeCommand) (*int, erro
 	return nil, nil
 }
 
-func (f *fakeWorkerBackend) CreateUIPackageUpload(ctx context.Context, action ports.RuntimeUIPackageUploadAction) (ports.RuntimeUIPackageUpload, error) {
-	return ports.RuntimeUIPackageUpload{UploadURL: "http://uploads/" + action.RuntimeID + "/" + string(action.Scope), DocumentUploadURL: "http://uploads/" + action.RuntimeID + "/" + string(action.Scope) + "/app.openui", URL: "http://packages/" + action.RuntimeID + "/" + string(action.Scope) + "/app.wasm"}, nil
+type fakeUIPackageStorage struct{}
+
+func (fakeUIPackageStorage) CreateUIPackageUpload(ctx context.Context, action ports.RuntimeUIPackageUploadAction) (ports.RuntimeUIPackageUpload, error) {
+	return ports.RuntimeUIPackageUpload{UploadURL: "http://uploads/" + action.RuntimeID + "/" + string(action.Scope), URL: "http://packages/" + action.RuntimeID + "/" + string(action.Scope) + "/app.wasm"}, nil
 }
 
 func (f *fakeWorkerBackend) ExpectedPorts(root string, commands map[string]*domain.CommandInstructionSet, ports []domain.Port) ([]domain.RuntimePortStatus, error) {
 	return nil, nil
+}
+
+func (f *fakeWorkerBackend) ResolveProcedureDNSName(root, portName string) (string, error) {
+	return portName + ".internal", nil
 }
 
 func (f *fakeWorkerBackend) RoutingTargets(root string, commands map[string]*domain.CommandInstructionSet, ports []domain.Port) ([]domain.RuntimeRoutingTarget, error) {
@@ -1694,10 +1699,6 @@ func (f *fakeWorkerBackend) OpenConsole(_ context.Context, root string, procedur
 	f.consoleRoot = root
 	f.consoleProcedure = procedure
 	return f.console, nil
-}
-
-func (f *fakeWorkerBackend) Signal(commandName string, target string, signal string, root string) error {
-	return nil
 }
 
 func (f *fakeWorkerBackend) StopCommand(root string, command string) error {
@@ -1717,10 +1718,9 @@ func (f *fakeWorkerBackend) DeleteRuntime(root string, purgeData bool) error {
 	return nil
 }
 
-func (f *fakeWorkerBackend) BackupRuntime(ctx context.Context, root string, artifact string, registryCredentials []domain.RegistryCredential, preserveReleaseManifest bool) error {
+func (f *fakeWorkerBackend) BackupRuntime(ctx context.Context, root string, artifact string, registryCredentials []domain.RegistryCredential) error {
 	f.backupRoot = root
 	f.backupArtifact = artifact
-	f.backupPreserveReleaseManifest = preserveReleaseManifest
 	if f.backupStarted != nil {
 		close(f.backupStarted)
 	}

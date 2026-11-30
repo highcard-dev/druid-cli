@@ -114,11 +114,14 @@ func TestRoutingTargetsUseFirstConcreteProcedureForSharedDockerPort(t *testing.T
 	start := "start"
 
 	targets, err := (&Backend{}).RoutingTargets(root, map[string]*domain.CommandInstructionSet{
+		"zz-fallback": {Procedures: []*domain.Procedure{
+			{ExpectedPorts: []domain.ExpectedPort{{Name: "main"}}},
+		}},
 		"start": {Procedures: []*domain.Procedure{
 			{Id: &coldstart, ExpectedPorts: []domain.ExpectedPort{{Name: "main"}}},
 			{Id: &start, ExpectedPorts: []domain.ExpectedPort{{Name: "main"}}},
 		}},
-	}, []domain.Port{{Name: "main", Port: 25565, Protocol: "tcp"}})
+	}, []domain.Port{{Name: "main", Port: 25565, Protocol: "http"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +130,7 @@ func TestRoutingTargetsUseFirstConcreteProcedureForSharedDockerPort(t *testing.T
 		if target.Name != "main" {
 			continue
 		}
-		if target.Procedure != "coldstart" || target.ServiceName != ContainerName(root, "start-0") {
+		if target.Procedure != "coldstart" || target.ServiceName != ContainerName(root, "start-0") || target.Protocol != "tcp" {
 			t.Fatalf("target = %#v", target)
 		}
 		return

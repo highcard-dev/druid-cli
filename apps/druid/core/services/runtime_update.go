@@ -96,6 +96,7 @@ func (s *RuntimeSupervisor) updateExistingScroll(runtimeScroll *domain.RuntimeSc
 	runtimeScroll.ArtifactDigest = materialized.ArtifactDigest
 	runtimeScroll.Root = materialized.Root
 	runtimeScroll.ScrollName = scroll.Name
+	runtimeScroll.Secrets.AcceptManifest(scrollService.GetFile())
 	runtimeScroll.ScrollYAML = string(materialized.ScrollYAML)
 	runtimeScroll.Procedures = domain.ProcedureStatusMap{}
 	ports, err := mergeRuntimePorts(scroll.Ports, runtimeScroll.ReservedPorts)
@@ -131,11 +132,17 @@ func preserveRoutingAssignments(assignments []domain.RuntimeRouteAssignment, por
 	}
 	names := map[string]struct{}{}
 	for _, port := range ports {
-		names[port.Name] = struct{}{}
+		if port.Visibility != domain.PrivatePort {
+			names[port.Name] = struct{}{}
+		}
 	}
 	kept := make([]domain.RuntimeRouteAssignment, 0, len(assignments))
 	for _, assignment := range assignments {
-		if _, ok := names[assignment.PortName]; ok {
+		name := assignment.PortName
+		if name == "" {
+			name = assignment.Name
+		}
+		if _, ok := names[name]; ok {
 			kept = append(kept, assignment)
 			continue
 		}

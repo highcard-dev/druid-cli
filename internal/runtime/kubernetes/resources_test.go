@@ -1636,7 +1636,7 @@ func TestDeleteRuntimePurgesServicesAndDataWhenRequested(t *testing.T) {
 }
 
 func TestBackupJobSpecUsesRuntimePVCAndRegistryEnv(t *testing.T) {
-	backup := backupJobSpec("druid", "backup", "runtime-pvc", "druid-cli:test", "registry.local/scroll:backup", "registry-secret", "", true, true)
+	backup := backupJobSpec("druid", "backup", "runtime-pvc", "druid-cli:test", "registry.local/scroll:backup", "registry-secret", "", true)
 	assertFinishedJobTTL(t, backup)
 	if backup.Spec.Template.Spec.Containers[0].Command[1] != "push" {
 		t.Fatalf("backup command = %#v", backup.Spec.Template.Spec.Containers[0].Command)
@@ -1705,7 +1705,7 @@ func TestSignalDeletesPersistentStatefulSetAndPods(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := backend.Signal("", "start", "SIGKILL", root); err != nil {
+	if err := backend.signal(root, "start", "SIGKILL"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := client.AppsV1().StatefulSets("druid").Get(context.Background(), name, metav1.GetOptions{}); !apierrors.IsNotFound(err) {
@@ -1714,4 +1714,37 @@ func TestSignalDeletesPersistentStatefulSetAndPods(t *testing.T) {
 	if _, err := client.CoreV1().Pods("druid").Get(context.Background(), "start-0", metav1.GetOptions{}); !apierrors.IsNotFound(err) {
 		t.Fatalf("Pod get error = %v, want not found", err)
 	}
+}
+
+func TestGatedServiceOnlyFollowsWakeAndServingProcedures(t *testing.T) {
+	ctx := context.Background()
+	client := fake.NewSimpleClientset()
+	b := NewWithClient(Config{Namespace: "druid"}, client)
+	root := ref("druid", "druid-ready-data")
+	ports := []domain.Port{{Name: "web", Port: 8080, Protocol: "tcp"}}
+	expected := []domain.ExpectedPort{{Name: "web"}}
+	gated := map[string]bool{"web": true}
+	apply := func(proc, revision string, p *domain.Procedure, finite bool) {
+		t.Helper()
+		phase := servicePhase{gated: gated, procedure: proc, revision: revision, finite: finite}
+		if err := b.ensureExpectedServicesWithOptions(ctx, root, proc, proc, p, ports, true, phase); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assert := func(proc, revision string) {
+		t.Helper()
+		svc, err := client.CoreV1().Services("druid").Get(ctx, portServiceName(root, "web"), metav1.GetOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if svc.Spec.PublishNotReadyAddresses || svc.Labels[readinessGatedLabel] != "true" || svc.Spec.Selector[labelProcedure] != proc || svc.Spec.Selector[readinessRevisionLabel] != revision {
+			t.Fatalf("unexpected gated Service: %+v", svc.Spec)
+		}
+	}
+	apply("wake", "", &domain.Procedure{ExpectedPorts: expected, Command: []string{"druid-coldstarter"}}, true)
+	assert("wake", "")
+	apply("app", "rev", &domain.Procedure{ExpectedPorts: expected, Readiness: &domain.ReadinessProbe{Kind: "tcp", Port: "web"}}, false)
+	assert("app", "rev")
+	apply("other", "", &domain.Procedure{ExpectedPorts: expected}, true)
+	assert("app", "rev")
 }

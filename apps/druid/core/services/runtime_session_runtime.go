@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/highcard-dev/daemon/internal/core/domain"
 	"github.com/highcard-dev/daemon/internal/core/ports"
@@ -37,7 +38,13 @@ func (s *RuntimeSession) RoutingTargets() ([]domain.RuntimeRoutingTarget, error)
 	if err != nil {
 		return nil, err
 	}
-	return s.runtimeBackend.RoutingTargets(runtimeScroll.Root, file.Commands, ports)
+	targets, err := s.runtimeBackend.RoutingTargets(runtimeScroll.Root, file.Commands, ports)
+	if err != nil {
+		return nil, err
+	}
+	// The operator and CLI use this list to create public endpoints.
+	private := privatePortNames(ports)
+	return slices.DeleteFunc(targets, func(target domain.RuntimeRoutingTarget) bool { return private[target.PortName] }), nil
 }
 
 func (s *RuntimeSession) Queue() domain.ProcedureStatusMap {
@@ -48,6 +55,13 @@ func (s *RuntimeSession) Queue() domain.ProcedureStatusMap {
 
 func (s *RuntimeSession) ApplyRouting(assignments []domain.RuntimeRouteAssignment) (*domain.RuntimeScroll, error) {
 	s.mu.Lock()
+	private := privatePortNames(s.scrollService.GetFile().Ports)
+	for _, assignment := range assignments {
+		if private[assignment.Name] || private[assignment.PortName] {
+			s.mu.Unlock()
+			return nil, ErrPrivatePortPublication
+		}
+	}
 	if s.runtimeScroll.Status == domain.RuntimeScrollStatusRunning || hasRunningProcedure(s.runtimeScroll.Procedures) {
 		if err := validateDynamicPortsUnchanged(s.scrollService.GetFile().Ports, s.runtimeScroll.Routing, assignments); err != nil {
 			s.mu.Unlock()
@@ -142,7 +156,7 @@ func (s *RuntimeSession) Backup(ctx context.Context, artifact string, registryCr
 	s.mu.Lock()
 	root := s.runtimeScroll.Root
 	s.mu.Unlock()
-	return s.runtimeBackend.BackupRuntime(ctx, root, artifact, registryCredentials, true)
+	return s.runtimeBackend.BackupRuntime(ctx, root, artifact, registryCredentials)
 }
 
 func (s *RuntimeSession) ApplyRestore(materialized *ports.RuntimeMaterialization) error {
@@ -188,6 +202,7 @@ func (s *RuntimeSession) ApplyRestore(materialized *ports.RuntimeMaterialization
 	s.runtimeScroll.ArtifactDigest = materialized.ArtifactDigest
 	s.runtimeScroll.Root = root
 	s.runtimeScroll.ScrollName = scrollService.GetCurrent().Name
+	s.runtimeScroll.Secrets.AcceptManifest(scrollService.GetFile())
 	s.runtimeScroll.ScrollYAML = string(scrollYAML)
 	s.runtimeScroll.InstalledReleaseState = domain.InstalledReleaseReady
 	s.runtimeScroll.Routing = routing

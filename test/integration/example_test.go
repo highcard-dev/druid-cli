@@ -92,6 +92,7 @@ func TestExamples(t *testing.T) {
 			runtimeBackend := mock_ports.NewMockRuntimeBackendInterface(ctrl)
 			exitCode := 0
 			runtimeBackend.EXPECT().Name().Return("docker").AnyTimes()
+			runtimeBackend.EXPECT().ResolveProcedureDNSName(gomock.Any(), gomock.Any()).DoAndReturn(func(root, portName string) (string, error) { return portName, nil }).AnyTimes()
 			runtimeBackend.EXPECT().RunCommand(gomock.Any()).Return(&exitCode, nil).AnyTimes()
 			scrollYAML, err := os.ReadFile(path + "scroll.yaml")
 			if err != nil {

@@ -3,7 +3,6 @@ package kubernetes
 import (
 	"context"
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 
@@ -13,6 +12,7 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 
 	"github.com/highcard-dev/daemon/internal/core/domain"
+	"github.com/highcard-dev/daemon/internal/routing"
 	"github.com/highcard-dev/daemon/internal/utils/logger"
 	"go.uber.org/zap"
 )
@@ -56,6 +56,9 @@ func (b *Backend) ExpectedPorts(root string, commands map[string]*domain.Command
 				serviceReady, hostPort := b.serviceReady(context.Background(), namespace, portServiceName(root, expectedPort.Name))
 				status.Bound = serviceReady
 				status.HostPort = hostPort
+				if procedure.Readiness != nil {
+					status.Readiness = b.observePortReadiness(context.Background(), namespace, root, commandName, expectedPort.Name, idx, now)
+				}
 				if trafficErr != nil {
 					status.Source = "kubernetes-pod-stats-unavailable"
 					statuses = append(statuses, status)
@@ -91,82 +94,39 @@ func (b *Backend) ExpectedPorts(root string, commands map[string]*domain.Command
 	return statuses, nil
 }
 
+func (b *Backend) ResolveProcedureDNSName(root, portName string) (string, error) {
+	namespace, _, err := parseRef(root)
+	if err != nil {
+		return "", err
+	}
+	return portServiceName(root, portName) + "." + namespace + ".svc", nil
+}
+
 func (b *Backend) RoutingTargets(root string, commands map[string]*domain.CommandInstructionSet, ports []domain.Port) ([]domain.RuntimeRoutingTarget, error) {
 	namespace, pvc, err := parseRef(root)
 	if err != nil {
 		return nil, err
 	}
-	portsByName := portsByName(ports)
-	targets := []domain.RuntimeRoutingTarget{}
-	seen := map[string]struct{}{}
-	commandNames := make([]string, 0, len(commands))
-	for commandName := range commands {
-		commandNames = append(commandNames, commandName)
-	}
-	sort.Strings(commandNames)
-	for _, commandName := range commandNames {
-		command := commands[commandName]
-		if command == nil {
-			continue
-		}
-		for idx, procedure := range command.Procedures {
-			if procedure == nil || len(procedure.ExpectedPorts) == 0 {
-				continue
-			}
-			procedureName := domain.ProcedureName(commandName, idx, procedure)
-			for _, expectedPort := range procedure.ExpectedPorts {
-				if _, ok := seen[expectedPort.Name]; ok {
-					continue
-				}
-				port := portsByName[expectedPort.Name]
-				seen[expectedPort.Name] = struct{}{}
-				targets = append(targets, domain.RuntimeRoutingTarget{
-					Name:        expectedPort.Name,
-					Procedure:   procedureName,
-					PortName:    expectedPort.Name,
-					Port:        port.Port,
-					Protocol:    normalizeProtocol(port.Protocol),
-					Namespace:   namespace,
-					ServiceName: portServiceName(root, expectedPort.Name),
-					Selector:    portServiceSelector(pvc, expectedPort.Name),
-				})
-			}
-		}
-	}
-	for _, port := range ports {
-		if _, ok := seen[port.Name]; ok {
-			continue
-		}
-		targets = append(targets, domain.RuntimeRoutingTarget{
-			Name:        port.Name,
-			PortName:    port.Name,
-			Port:        port.Port,
-			Protocol:    normalizeProtocol(port.Protocol),
-			Namespace:   namespace,
-			ServiceName: portServiceName(root, port.Name),
-			Selector:    portServiceSelector(pvc, port.Name),
-		})
-	}
-	sort.Slice(targets, func(i, j int) bool { return targets[i].Name < targets[j].Name })
-	return targets, nil
+	return routing.TargetsFromPorts(commands, ports, func(target *domain.RuntimeRoutingTarget, _ string, _ int) {
+		target.Protocol = normalizeProtocol(target.Protocol)
+		target.Namespace = namespace
+		target.ServiceName = portServiceName(root, target.Name)
+		target.Selector = portServiceSelector(pvc, target.Name)
+	}), nil
 }
 
 func (b *Backend) ensureExpectedServices(ctx context.Context, root string, commandName string, procedureName string, procedure *domain.Procedure, ports []domain.Port) error {
-	return b.ensureExpectedServicesWithOptions(ctx, root, commandName, procedureName, procedure, ports, false)
+	return b.ensureExpectedServicesWithOptions(ctx, root, commandName, procedureName, procedure, ports, false, servicePhase{})
 }
 
-func (b *Backend) ensurePersistentExpectedServices(ctx context.Context, root string, commandName string, procedureName string, procedure *domain.Procedure, ports []domain.Port) error {
-	return b.ensureExpectedServicesWithOptions(ctx, root, commandName, procedureName, procedure, ports, true)
-}
-
-func (b *Backend) ensureExpectedServicesWithOptions(ctx context.Context, root string, commandName string, procedureName string, procedure *domain.Procedure, ports []domain.Port, publishNotReady bool) error {
+func (b *Backend) ensureExpectedServicesWithOptions(ctx context.Context, root string, commandName string, procedureName string, procedure *domain.Procedure, ports []domain.Port, publishNotReady bool, phase servicePhase) error {
 	namespace, _, err := parseRef(root)
 	if err != nil {
 		logger.Log().Error("Cannot reconcile Kubernetes Services for invalid root", zap.String("root", root), zap.String("command", commandName), zap.String("procedure", procedureName), zap.Error(err))
 		return err
 	}
 	portsByName := portsByName(ports)
-	for _, expected := range procedure.ExpectedPorts {
+	for _, expected := range procedure.RoutablePorts(phase.gated, phase.finite) {
 		port := portsByName[expected.Name]
 		service, err := serviceSpec(namespace, root, portServiceSelector(refPVCName(root), expected.Name), expected.Name, port)
 		if err != nil {
@@ -174,6 +134,15 @@ func (b *Backend) ensureExpectedServicesWithOptions(ctx context.Context, root st
 			return err
 		}
 		service.Spec.PublishNotReadyAddresses = publishNotReady
+		if phase.gated[expected.Name] {
+			service.Labels[readinessGatedLabel] = "true"
+			service.Spec.PublishNotReadyAddresses = false
+			service.Spec.Selector[labelCommand] = dnsLabel(commandName)
+			service.Spec.Selector[labelProcedure] = dnsLabel(phase.procedure)
+			if phase.revision != "" {
+				service.Spec.Selector[readinessRevisionLabel] = phase.revision
+			}
+		}
 		logger.Log().Debug("Reconciling Kubernetes expected-port Service",
 			zap.String("namespace", namespace),
 			zap.String("command", commandName),

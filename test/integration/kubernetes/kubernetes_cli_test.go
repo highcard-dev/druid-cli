@@ -34,6 +34,7 @@ func TestKubernetesBackendCLIComplexLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	fixtureYAML = []byte(strings.Replace(string(fixtureYAML), "        expectedPorts:", "        readiness: {kind: http, port: http, path: /env.txt, periodSeconds: 1, timeoutSeconds: 1, failureThreshold: 1}\n        expectedPorts:", 1))
 	fixtureYAML = append(fixtureYAML, []byte("\nchunks:\n  - name: finite\n    path: finite.txt\n    skip_update: true\n  - name: version\n    path: version.txt\n")...)
 	if err := os.WriteFile(filepath.Join(fixture.Dir, "scroll.yaml"), fixtureYAML, 0644); err != nil {
 		t.Fatal(err)
@@ -111,6 +112,43 @@ func TestKubernetesBackendCLIComplexLifecycle(t *testing.T) {
 		t.Fatalf("USER_ENV = %q, want fixture", env["USER_ENV"])
 	}
 
+	// A Pod port-forward bypasses Service readiness. Check real Service traffic
+	// from inside the cluster while the same physical Pod continues to serve.
+	pod := strings.TrimSpace(e2e.Run(t, "kubectl", "get", "pod", "-n", namespace, "-l", "druid.gg/procedure="+fixture.ServeProc, "-o", "jsonpath={.items[0].metadata.name}"))
+	serviceURL := fmt.Sprintf("http://%s:%d/index.txt", target.ServiceName, fixture.Port)
+	for _, ready := range []bool{false, true} {
+		from, to := "/site/env.txt", "/site/readiness-paused"
+		if ready {
+			from, to = to, from
+		}
+		e2e.Run(t, "kubectl", "exec", "-n", namespace, pod, "--", "mv", from, to)
+		e2e.Run(t, "kubectl", "wait", "-n", namespace, "pod/"+pod, fmt.Sprintf("--for=condition=Ready=%t", ready), "--timeout=40s")
+		deadline := time.Now().Add(25 * time.Second)
+		for {
+			_, err := kubectlOutput("exec", "-n", namespace, pod, "--", "wget", "-T", "1", "-qO-", serviceURL)
+			if (err == nil) == ready {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("Kubernetes Service failed to converge to ready=%v", ready)
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		wantState := "notReady"
+		if ready {
+			wantState = "ready"
+		}
+		for {
+			report := e2e.UnixJSONRequest(t, socket, "GET", "/api/v1/scrolls/"+created.ID+"/ports", "")
+			if strings.Contains(report, `"state":"`+wantState+`"`) {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("readiness missing: %s", report)
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+	}
 	e2e.UnixJSONRequest(t, socket, http.MethodPost, "/api/v1/scrolls/"+created.ID+"/commands/record?sync=true", "")
 
 	_ = e2e.RunClientJSON[[]e2e.RuntimePortStatus](t, bins, socket, "ports", created.ID)
@@ -156,6 +194,11 @@ func TestKubernetesBackendCLIComplexLifecycle(t *testing.T) {
 	originalManifest := readPVCFile(t, namespace, pvc, "manifest.json")
 	backupArtifact := strings.TrimSuffix(runtimeArtifact, ":v1") + "-backup:v1"
 	e2e.UnixJSONRequest(t, socket, http.MethodPost, "/api/v1/scrolls/"+created.ID+"/backup", fmt.Sprintf(`{"artifact":%q}`, backupArtifact))
+	// The accepted release makes the previously published HTTP listener private.
+	v2Manifest := strings.Replace(string(fixtureYAML), "  - name: http\n    protocol: http", "  - name: http\n    visibility: private\n    protocol: http", 1)
+	if err := os.WriteFile(filepath.Join(fixture.Dir, "scroll.yaml"), []byte(v2Manifest), 0644); err != nil {
+		t.Fatal(err)
+	}
 	writeFixtureData("version.txt", "v2")
 	writeFixtureData("finite.txt", "upstream replacement must not win")
 	e2e.RunEnv(t, []string{"DRUID_REGISTRY_PLAIN_HTTP=true"}, bins.Druid, "push", pushArtifact, fixture.Dir)
@@ -166,7 +209,24 @@ func TestKubernetesBackendCLIComplexLifecycle(t *testing.T) {
 	acceptedArtifact := strings.TrimSuffix(runtimeArtifact, ":v1") + "@" + acceptedDigest
 	updatePath := "/api/v1/scrolls/" + created.ID + "/update"
 	acceptedBody := fmt.Sprintf(`{"artifact":%q,"expected_installed_digest":%q}`, acceptedArtifact, originalRelease["digest"])
-	e2e.UnixJSONRequest(t, socket, http.MethodPost, updatePath, acceptedBody)
+	var updated struct {
+		Routing []struct {
+			PortName string `json:"port_name"`
+		} `json:"routing"`
+	}
+	if err := json.Unmarshal([]byte(e2e.UnixJSONRequest(t, socket, http.MethodPost, updatePath, acceptedBody)), &updated); err != nil {
+		t.Fatal(err)
+	}
+	for _, assignment := range updated.Routing {
+		if assignment.PortName == "http" {
+			t.Fatal("updated private port retained its public assignment")
+		}
+	}
+	for _, candidate := range e2e.RunClientJSON[[]e2e.RuntimeRoutingTarget](t, bins, socket, "routing", "targets", created.ID) {
+		if candidate.PortName == "http" || candidate.PortName == "health" {
+			t.Fatalf("private target still published: %s", candidate.PortName)
+		}
+	}
 	// A concurrent restore/update invalidates an earlier acceptance. The
 	// precondition is checked against the actual PVC before any mutation.
 	e2e.UnixJSONRequest(t, socket, http.MethodPost, updatePath, acceptedBody, http.StatusConflict)
@@ -197,6 +257,18 @@ func TestKubernetesBackendCLIComplexLifecycle(t *testing.T) {
 		t.Fatalf("delete response = %s, want deleted status", deleted)
 	}
 	waitKubernetesResourcesGone(t, namespace, pvc, "service")
+	privateName := name + "-private"
+	privateDir := filepath.Join(t.TempDir(), "private")
+	e2e.WritePrivateService(t, privateDir, privateName)
+	privateRef := fmt.Sprintf("/druid-e2e/%s:v1", privateName)
+	e2e.RunEnv(t, []string{"DRUID_REGISTRY_PLAIN_HTTP=true", "HOME=" + bins.Home}, bins.Druid, "push", fmt.Sprintf("127.0.0.1:%d%s", registryPort, privateRef), privateDir)
+	e2e.CheckPrivateService(t, bins, socket, fmt.Sprintf("%s:%d%s", containerHost, registryPort, privateRef), privateName, func(scroll e2e.RuntimeScroll) {
+		selector := "druid.gg/scroll-id=" + strings.TrimPrefix(scroll.Root, "k8s://"+namespace+"/")
+		types := strings.TrimSpace(e2e.Run(t, "kubectl", "-n", namespace, "get", "service", "-l", selector, "-o", "jsonpath={.items[*].spec.type}"))
+		if types != "ClusterIP" {
+			t.Fatalf("private service types = %s", types)
+		}
+	})
 }
 
 func requestServiceFromRuntimePod(t *testing.T, namespace string, pvc string, procedure string, service string, port int) {

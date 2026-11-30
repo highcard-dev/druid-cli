@@ -319,6 +319,9 @@ func (h *ScrollHandler) ApplyScrollRouting(c *fiber.Ctx, id string) error {
 		return fiber.NewError(fiber.StatusBadRequest, err.Error())
 	}
 	runtimeScroll, err := h.supervisor.ApplyRouting(id, request.Assignments)
+	if errors.Is(err, appservices.ErrPrivatePortPublication) {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
 	if err != nil {
 		return err
 	}

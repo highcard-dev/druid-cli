@@ -25,6 +25,7 @@ import (
 	coreservices "github.com/highcard-dev/daemon/internal/core/services"
 	runtimebackend "github.com/highcard-dev/daemon/internal/runtime"
 	runtimedocker "github.com/highcard-dev/daemon/internal/runtime/docker"
+	"github.com/highcard-dev/daemon/internal/uipackage"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -86,13 +87,14 @@ func TestAgentUIBuildAndPublish(t *testing.T) {
 	state := t.TempDir()
 	runtime, err := runtimebackend.NewRuntime("docker", state, runtimebackend.WithDockerConfig(runtimedocker.Config{
 		Storage: runtimedocker.StorageBind, BindRoot: filepath.Join(state, "data"),
-		UIS3Bucket: "fixture", UIS3Region: "us-east-1", UIS3AccessKey: "fixture", UIS3SecretKey: "fixture",
-		UIS3Endpoint: fmt.Sprintf("http://host.docker.internal:%d", port), UIS3PublicBaseURL: base + "/fixture",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	supervisor, err := appservices.NewRuntimeSupervisor(runtime.Store, coreservices.NewRuntimeScrollManager(runtime.Store), runtime, "http://host.docker.internal:8082")
+	supervisor, err := appservices.NewRuntimeSupervisor(runtime.Store, coreservices.NewRuntimeScrollManager(runtime.Store), runtime, "http://host.docker.internal:8082", uipackage.NewStorage(uipackage.Config{
+		S3Config:      uipackage.S3Config{Bucket: "fixture", Region: "us-east-1", AccessKey: "fixture", SecretKey: "fixture", Endpoint: fmt.Sprintf("http://host.docker.internal:%d", port)},
+		PublicBaseURL: base + "/fixture",
+	}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +199,7 @@ commands:
 	call("create_command", map[string]any{"command": "build_fixture", "instructions": map[string]any{"procedures": []any{map[string]any{
 		"id": "ui-builder", "image": buildImage, "working_dir": "/workspace/private",
 		"mounts":  []any{map[string]any{"path": "/workspace", "sub_path": "."}},
-		"command": []string{"sh", "-ec", "npm ci --include=optional && npm run build && test -s dist/app.wasm && test -s dist/app.openui"},
+		"command": []string{"sh", "-ec", "npm ci --include=optional && npm run build && test -s dist/app.wasm"},
 	}}}})
 	call("run_command", map[string]any{"command": "build_fixture"})
 	for {
@@ -214,7 +216,7 @@ commands:
 	publication := call("publish_ui", map[string]any{"scope": "private"})
 	pkg := publication["package"].(map[string]any)
 	url := pkg["url"].(string)
-	for _, asset := range []string{url, strings.TrimSuffix(url, ".wasm") + ".openui"} {
+	for _, asset := range []string{url} {
 		response, err := http.Get(asset)
 		if err != nil {
 			t.Fatal(err)

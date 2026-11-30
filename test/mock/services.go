@@ -11,7 +11,6 @@ package mock_ports
 
 import (
 	context "context"
-	io "io"
 	reflect "reflect"
 	time "time"
 
@@ -211,32 +210,17 @@ func (m *MockRuntimeBackendInterface) EXPECT() *MockRuntimeBackendInterfaceMockR
 }
 
 // BackupRuntime mocks base method.
-func (m *MockRuntimeBackendInterface) BackupRuntime(ctx context.Context, root, artifact string, registryCredentials []domain.RegistryCredential, preserveReleaseManifest bool) error {
+func (m *MockRuntimeBackendInterface) BackupRuntime(ctx context.Context, root, artifact string, registryCredentials []domain.RegistryCredential) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "BackupRuntime", ctx, root, artifact, registryCredentials, preserveReleaseManifest)
+	ret := m.ctrl.Call(m, "BackupRuntime", ctx, root, artifact, registryCredentials)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // BackupRuntime indicates an expected call of BackupRuntime.
-func (mr *MockRuntimeBackendInterfaceMockRecorder) BackupRuntime(ctx, root, artifact, registryCredentials, preserveReleaseManifest any) *gomock.Call {
+func (mr *MockRuntimeBackendInterfaceMockRecorder) BackupRuntime(ctx, root, artifact, registryCredentials any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BackupRuntime", reflect.TypeOf((*MockRuntimeBackendInterface)(nil).BackupRuntime), ctx, root, artifact, registryCredentials, preserveReleaseManifest)
-}
-
-// CreateUIPackageUpload mocks base method.
-func (m *MockRuntimeBackendInterface) CreateUIPackageUpload(ctx context.Context, action ports.RuntimeUIPackageUploadAction) (ports.RuntimeUIPackageUpload, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "CreateUIPackageUpload", ctx, action)
-	ret0, _ := ret[0].(ports.RuntimeUIPackageUpload)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// CreateUIPackageUpload indicates an expected call of CreateUIPackageUpload.
-func (mr *MockRuntimeBackendInterfaceMockRecorder) CreateUIPackageUpload(ctx, action any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateUIPackageUpload", reflect.TypeOf((*MockRuntimeBackendInterface)(nil).CreateUIPackageUpload), ctx, action)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BackupRuntime", reflect.TypeOf((*MockRuntimeBackendInterface)(nil).BackupRuntime), ctx, root, artifact, registryCredentials)
 }
 
 // DeleteRuntime mocks base method.
@@ -282,19 +266,19 @@ func (mr *MockRuntimeBackendInterfaceMockRecorder) Name() *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Name", reflect.TypeOf((*MockRuntimeBackendInterface)(nil).Name))
 }
 
-// OpenConsole mocks base method.
-func (m *MockRuntimeBackendInterface) OpenConsole(ctx context.Context, root, procedure string) (io.ReadWriteCloser, error) {
+// ResolveProcedureDNSName mocks base method.
+func (m *MockRuntimeBackendInterface) ResolveProcedureDNSName(root, portName string) (string, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "OpenConsole", ctx, root, procedure)
-	ret0, _ := ret[0].(io.ReadWriteCloser)
+	ret := m.ctrl.Call(m, "ResolveProcedureDNSName", root, portName)
+	ret0, _ := ret[0].(string)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// OpenConsole indicates an expected call of OpenConsole.
-func (mr *MockRuntimeBackendInterfaceMockRecorder) OpenConsole(ctx, root, procedure any) *gomock.Call {
+// ResolveProcedureDNSName indicates an expected call of ResolveProcedureDNSName.
+func (mr *MockRuntimeBackendInterfaceMockRecorder) ResolveProcedureDNSName(root, portName any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "OpenConsole", reflect.TypeOf((*MockRuntimeBackendInterface)(nil).OpenConsole), ctx, root, procedure)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveProcedureDNSName", reflect.TypeOf((*MockRuntimeBackendInterface)(nil).ResolveProcedureDNSName), root, portName)
 }
 
 // RootRef mocks base method.
@@ -339,20 +323,6 @@ func (m *MockRuntimeBackendInterface) RunCommand(command ports.RuntimeCommand) (
 func (mr *MockRuntimeBackendInterfaceMockRecorder) RunCommand(command any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RunCommand", reflect.TypeOf((*MockRuntimeBackendInterface)(nil).RunCommand), command)
-}
-
-// Signal mocks base method.
-func (m *MockRuntimeBackendInterface) Signal(commandName, target, signal, root string) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Signal", commandName, target, signal, root)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// Signal indicates an expected call of Signal.
-func (mr *MockRuntimeBackendInterfaceMockRecorder) Signal(commandName, target, signal, root any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Signal", reflect.TypeOf((*MockRuntimeBackendInterface)(nil).Signal), commandName, target, signal, root)
 }
 
 // SpawnPullWorker mocks base method.
@@ -687,6 +657,45 @@ func (m *MockProcedureStatusObserver) ObserveProcedureStatus(update ports.Proced
 func (mr *MockProcedureStatusObserverMockRecorder) ObserveProcedureStatus(update any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ObserveProcedureStatus", reflect.TypeOf((*MockProcedureStatusObserver)(nil).ObserveProcedureStatus), update)
+}
+
+// MockUIPackageStorage is a mock of UIPackageStorage interface.
+type MockUIPackageStorage struct {
+	ctrl     *gomock.Controller
+	recorder *MockUIPackageStorageMockRecorder
+	isgomock struct{}
+}
+
+// MockUIPackageStorageMockRecorder is the mock recorder for MockUIPackageStorage.
+type MockUIPackageStorageMockRecorder struct {
+	mock *MockUIPackageStorage
+}
+
+// NewMockUIPackageStorage creates a new mock instance.
+func NewMockUIPackageStorage(ctrl *gomock.Controller) *MockUIPackageStorage {
+	mock := &MockUIPackageStorage{ctrl: ctrl}
+	mock.recorder = &MockUIPackageStorageMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockUIPackageStorage) EXPECT() *MockUIPackageStorageMockRecorder {
+	return m.recorder
+}
+
+// CreateUIPackageUpload mocks base method.
+func (m *MockUIPackageStorage) CreateUIPackageUpload(ctx context.Context, action ports.RuntimeUIPackageUploadAction) (ports.RuntimeUIPackageUpload, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CreateUIPackageUpload", ctx, action)
+	ret0, _ := ret[0].(ports.RuntimeUIPackageUpload)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CreateUIPackageUpload indicates an expected call of CreateUIPackageUpload.
+func (mr *MockUIPackageStorageMockRecorder) CreateUIPackageUpload(ctx, action any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateUIPackageUpload", reflect.TypeOf((*MockUIPackageStorage)(nil).CreateUIPackageUpload), ctx, action)
 }
 
 // MockOciRegistryInterface is a mock of OciRegistryInterface interface.

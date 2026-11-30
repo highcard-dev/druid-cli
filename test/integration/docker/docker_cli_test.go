@@ -28,6 +28,16 @@ func TestDockerBackendCLIComplexLifecycle(t *testing.T) {
 	callbackPort := e2e.FreePort(t)
 	name := fmt.Sprintf("docker-cli-%d", time.Now().UnixNano())
 	fixture := e2e.WriteFixture(t, filepath.Join(t.TempDir(), "scroll"), name, port, routePort)
+	manifest, err := os.OpenFile(filepath.Join(fixture.Dir, "scroll.yaml"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manifest.WriteString("\nsecrets: [{name: FIXTURE_KEY}]\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := manifest.Close(); err != nil {
+		t.Fatal(err)
+	}
 	workerImage := e2e.BuildDockerImage(t, "druid-cli-e2e:"+name)
 	containerHost := e2e.DockerHostAddress(t)
 
@@ -53,6 +63,9 @@ func TestDockerBackendCLIComplexLifecycle(t *testing.T) {
 		t.Fatalf("created status = %s, want created", created.Status)
 	}
 
+	secretRoute := "/api/v1/scrolls/" + created.ID + "/secrets"
+	first := `{"FIXTURE_KEY":"fixture-initial"}`
+	e2e.UnixJSONRequest(t, socket, http.MethodPut, secretRoute, first, http.StatusNoContent)
 	started := e2e.RunClientJSON[e2e.RuntimeScroll](t, bins, socket, "start", created.ID)
 	if started.Status != "running" {
 		t.Fatalf("started status = %s, want running", started.Status)
@@ -64,6 +77,11 @@ func TestDockerBackendCLIComplexLifecycle(t *testing.T) {
 		t.Fatalf("USER_ENV = %q, want fixture", env["USER_ENV"])
 	}
 
+	if env["FIXTURE_KEY"] != "fixture-initial" {
+		t.Fatal("serving container did not receive initial override")
+	}
+	second := `{"FIXTURE_KEY":"fixture-rotated"}`
+	e2e.UnixJSONRequest(t, socket, http.MethodPut, secretRoute, second, http.StatusNoContent)
 	_ = e2e.RunClientJSON[[]e2e.RuntimePortStatus](t, bins, socket, "ports", created.ID)
 	_ = e2e.WaitHTTP(t, fmt.Sprintf("http://127.0.0.1:%d/index.txt", fixture.RoutePort))
 	time.Sleep(500 * time.Millisecond)
@@ -81,12 +99,30 @@ func TestDockerBackendCLIComplexLifecycle(t *testing.T) {
 		t.Fatalf("record USER_ENV = %q, want finite", recordEnv["USER_ENV"])
 	}
 
+	if recordEnv["FIXTURE_KEY"] != "fixture-rotated" {
+		t.Fatal("new command did not receive rotated override")
+	}
+	if stillServing := e2e.ParseEnv(e2e.WaitHTTP(t, fmt.Sprintf("http://127.0.0.1:%d/env.txt", fixture.RoutePort))); stillServing["FIXTURE_KEY"] != "fixture-initial" {
+		t.Fatal("rotation replaced a serving container")
+	}
 	e2e.RunClient(t, bins, socket, "stop", created.ID)
 	waitDockerContainersGone(t, fixture.ServeProc, fixture.RecordProc)
 	deleted := e2e.UnixJSONRequest(t, socket, http.MethodDelete, "/api/v1/scrolls/"+created.ID+"?purge_data=true", "")
 	if !strings.Contains(deleted, `"status":"deleted"`) {
 		t.Fatalf("delete response = %s, want deleted status", deleted)
 	}
+	privateName := name + "-private"
+	privateDir := filepath.Join(t.TempDir(), "private")
+	e2e.WritePrivateService(t, privateDir, privateName)
+	e2e.CheckPrivateService(t, bins, socket, privateDir, privateName, func(scroll e2e.RuntimeScroll) {
+		containerID := strings.TrimSpace(e2e.Run(t, "docker", "ps", "-q", "--filter", "label=druid.runtime-id="+scroll.ID, "--filter", "label=druid.command=serve"))
+		if containerID == "" {
+			t.Fatal("private producer missing")
+		}
+		if bindings := strings.TrimSpace(e2e.Run(t, "docker", "port", containerID)); bindings != "" {
+			t.Fatalf("private producer has host bindings: %s", bindings)
+		}
+	})
 }
 
 func TestDockerBackendVolumeStorageWorkerLifecycleBackupRestore(t *testing.T) {
@@ -173,12 +209,30 @@ func TestDockerBackendVolumeStorageWorkerLifecycleBackupRestore(t *testing.T) {
 func TestDockerBackendColdstarterFrontsRuntime(t *testing.T) {
 	e2e.RequireDocker(t)
 	bins := e2e.BuildBinaries(t)
+	image := e2e.BuildDockerImage(t, fmt.Sprintf("druid-coldstart-e2e:%d", time.Now().UnixNano()))
+	t.Run("legacy", func(t *testing.T) { checkColdstarterHandoff(t, bins, image, false) })
+	t.Run("ready-serving-procedure", func(t *testing.T) { checkColdstarterHandoff(t, bins, image, true) })
+}
+func checkColdstarterHandoff(t *testing.T, bins e2e.Binaries, image string, gated bool) {
 	runtimePort := e2e.FreePort(t)
 	publicPort := e2e.FreePort(t)
 	callbackPort := e2e.FreePort(t)
 	name := fmt.Sprintf("docker-coldstart-%d", time.Now().UnixNano())
-	image := e2e.BuildDockerImage(t, "druid-coldstart-e2e:"+name)
 	fixtureDir := writeColdstarterFixture(t, filepath.Join(t.TempDir(), "scroll"), name, image, runtimePort)
+	wakeCommand := "start"
+	if gated {
+		wakeCommand = "wake"
+		path := filepath.Join(fixtureDir, "scroll.yaml")
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		manifest := strings.Replace(string(raw), "  start:\n    run: restart", "  wake:\n    run: always", 1)
+		manifest = strings.Replace(manifest, "      - id: web\n", "  start:\n    run: persistent\n    needs: [wake]\n    procedures:\n      - id: web\n        readiness: {kind: http, port: http, path: /index.txt, periodSeconds: 1, timeoutSeconds: 1}\n", 1)
+		if err := os.WriteFile(path, []byte(manifest), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	containerHost := e2e.DockerHostAddress(t)
 
 	socket := filepath.Join(os.TempDir(), fmt.Sprintf("druid-coldstart-%d.sock", time.Now().UnixNano()))
@@ -206,14 +260,17 @@ func TestDockerBackendColdstarterFrontsRuntime(t *testing.T) {
 	if started.Status != "running" {
 		t.Fatalf("started status = %s, want running", started.Status)
 	}
+	defer e2e.UnixJSONRequest(t, socket, http.MethodDelete, "/api/v1/scrolls/"+created.ID+"?purge_data=true", "")
+	if gated {
+		time.Sleep(3 * time.Second)
+	} // No application probe may wake the dependency.
 	queue := readProcedureStatusMap(t, socket, "/api/v1/scrolls/"+created.ID+"/queue")
-	if queue["start"]["coldstart"].Status != "running" {
+	if queue[wakeCommand]["coldstart"].Status != "running" {
 		t.Fatalf("queue = %#v, want start/coldstart running", queue)
 	}
 	if got := e2e.WaitHTTP(t, fmt.Sprintf("http://127.0.0.1:%d/index.txt", publicPort)); !strings.Contains(got, "cold-started") {
 		t.Fatalf("served body = %q, want cold-started", got)
 	}
-	e2e.UnixJSONRequest(t, socket, http.MethodDelete, "/api/v1/scrolls/"+created.ID+"?purge_data=true", "")
 }
 
 type lockStatus struct {

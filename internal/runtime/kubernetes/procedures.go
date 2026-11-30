@@ -20,6 +20,10 @@ func (b *Backend) RunCommand(command ports.RuntimeCommand) (*int, error) {
 		return nil, err
 	}
 	var err error
+	command, err = b.prepareDeploymentSecrets(context.Background(), command)
+	if err != nil {
+		return nil, err
+	}
 	command, err = prepareCommandIdentity(command)
 	if err != nil {
 		return nil, err
@@ -89,7 +93,7 @@ func (b *Backend) RunCommand(command ports.RuntimeCommand) (*int, error) {
 			zap.Int("expected_ports", len(procedure.ExpectedPorts)),
 		)
 		b.observeProcedureStatus(command, procedureName, domain.ScrollLockStatusRunning, nil)
-		exitCode, err := b.runJobProcedure(command.ScrollID, command.Name, procedureName, resourceName, procedure, command.Root, command.Ports, env)
+		exitCode, err := b.runJobProcedure(command.ScrollID, command.Name, procedureName, resourceName, procedure, command.Root, command.Ports, env, command.ReadinessPorts)
 		if err != nil {
 			if exitCode != nil && *exitCode != 0 && procedure.IgnoreFailure {
 				b.observeProcedureStatus(command, procedureName, domain.ScrollLockStatusDone, exitCode)
@@ -132,10 +136,10 @@ func (b *Backend) observeProcedureStatus(command ports.RuntimeCommand, procedure
 	})
 }
 
-func (b *Backend) runJobProcedure(scrollID string, commandName string, procedureName string, resourceName string, procedure *domain.Procedure, root string, ports []domain.Port, env map[string]string) (*int, error) {
+func (b *Backend) runJobProcedure(scrollID string, commandName string, procedureName string, resourceName string, procedure *domain.Procedure, root string, ports []domain.Port, env map[string]string, gated map[string]bool) (*int, error) {
 	if procedure.IsSignal() {
 		logger.Log().Info("Running Kubernetes signal procedure", zap.String("scroll_id", scrollID), zap.String("command", commandName), zap.String("procedure", procedureName), zap.String("target", procedure.Target), zap.String("signal", procedure.Signal))
-		if err := b.Signal(procedureName, procedure.Target, procedure.Signal, root); err != nil {
+		if err := b.signal(root, procedure.Target, procedure.Signal); err != nil {
 			logger.Log().Error("Kubernetes signal procedure failed", zap.String("scroll_id", scrollID), zap.String("command", commandName), zap.String("procedure", procedureName), zap.Error(err))
 			return nil, err
 		}
@@ -147,7 +151,7 @@ func (b *Backend) runJobProcedure(scrollID string, commandName string, procedure
 		return nil, err
 	}
 	ctx := context.Background()
-	if err := b.ensureExpectedServices(ctx, root, commandName, procedureName, procedure, ports); err != nil {
+	if err := b.ensureExpectedServicesWithOptions(ctx, root, commandName, procedureName, procedure, ports, false, servicePhase{gated: gated, procedure: procedureName, finite: true}); err != nil {
 		logger.Log().Error("Failed to reconcile Kubernetes procedure Services", zap.String("scroll_id", scrollID), zap.String("command", commandName), zap.String("procedure", procedureName), zap.Error(err))
 		return nil, err
 	}
@@ -208,11 +212,6 @@ func (b *Backend) runPersistentCommand(command ports.RuntimeCommand) error {
 			b.observeProcedureStatus(command, procedureName, domain.ScrollLockStatusError, nil)
 			return err
 		}
-		if err := b.ensurePersistentExpectedServices(ctx, command.Root, command.Name, procedureName, procedure, command.Ports); err != nil {
-			b.observeProcedureStatus(command, procedureName, domain.ScrollLockStatusError, nil)
-			return err
-		}
-		b.observeProcedureStatus(command, procedureName, domain.ScrollLockStatusRunning, nil)
 		last = idx
 	}
 	if last < 0 {
@@ -230,6 +229,24 @@ func (b *Backend) runPersistentCommand(command ports.RuntimeCommand) error {
 	if err != nil {
 		logger.Log().Error("Failed to build Kubernetes persistent command StatefulSet", zap.String("scroll_id", command.ScrollID), zap.String("command", command.Name), zap.String("namespace", namespace), zap.Error(err))
 		return err
+	}
+	revision, err := applyReadiness(statefulSet, mainProcedure, command.Ports)
+	if err != nil {
+		return err
+	}
+	gated := command.ReadinessPorts
+	if gated == nil {
+		gated = domain.ReadinessPorts(map[string]*domain.CommandInstructionSet{command.Name: command.Command})
+	}
+	for idx, procedure := range command.Command.Procedures {
+		if procedure == nil {
+			continue
+		}
+		procedureName := domain.ProcedureName(command.Name, idx, procedure)
+		if err := b.ensureExpectedServicesWithOptions(ctx, command.Root, command.Name, procedureName, procedure, command.Ports, true, servicePhase{gated: gated, procedure: mainName, revision: revision}); err != nil {
+			return err
+		}
+		b.observeProcedureStatus(command, procedureName, domain.ScrollLockStatusRunning, nil)
 	}
 	if err := b.pinPodToRuntimeNode(ctx, namespace, pvc, &statefulSet.Spec.Template.Spec); err != nil {
 		return err
