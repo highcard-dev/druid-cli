@@ -1,0 +1,271 @@
+{
+  "openapi": "3.0.0",
+  "paths": {
+    "/v1/public-uis": {
+      "get": {
+        "operationId": "getPublicUis",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PublicUiListing"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/public-uis/{ownerId}/{slug}": {
+      "get": {
+        "operationId": "getPublicUi",
+        "parameters": [
+          {
+            "name": "ownerId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicUiListing"
+                }
+              }
+            }
+          }
+        },
+        "summary": "",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/public-uis/{slug}/bundles": {
+      "post": {
+        "operationId": "declarePublicUiBundle",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeclareUiBundleInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeclaredUiBundle"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/public-uis/{slug}/bundles/{bundleVersion}/publish": {
+      "put": {
+        "operationId": "publishPublicUiBundle",
+        "parameters": [
+          {
+            "name": "bundleVersion",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicUiListing"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A declared object is missing or changed during publication"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": [
+          "core"
+        ]
+      }
+    }
+  },
+  "info": {
+    "title": "Core Service",
+    "description": "REST Api Service for core operations",
+    "version": "1.0",
+    "contact": {}
+  },
+  "tags": [
+    {
+      "name": "core",
+      "description": ""
+    }
+  ],
+  "servers": [],
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "type": "http"
+      }
+    },
+    "schemas": {
+      "PublicUiListing": {
+        "type": "object",
+        "properties": {
+          "ownerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "bundleVersion": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scrollDigest": {
+            "type": "string"
+          },
+          "wasmUrl": {
+            "type": "string"
+          },
+          "bundleBaseUrl": {
+            "type": "string",
+            "description": "Directory URL with a trailing slash for resolving relative asset paths"
+          }
+        },
+        "required": [
+          "ownerId",
+          "slug",
+          "bundleVersion",
+          "scrollDigest",
+          "wasmUrl",
+          "bundleBaseUrl"
+        ]
+      },
+      "DeclareUiBundleInput": {
+        "type": "object",
+        "properties": {
+          "scrollRef": {
+            "type": "string",
+            "description": "Owned private Scroll OCI reference pinned by digest"
+          }
+        },
+        "required": [
+          "scrollRef"
+        ]
+      },
+      "UiBundleUpload": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "putUrl": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "putUrl"
+        ]
+      },
+      "DeclaredUiBundle": {
+        "type": "object",
+        "properties": {
+          "bundleVersion": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expiresIn": {
+            "type": "number",
+            "description": "Lifetime of the PUT URLs in seconds"
+          },
+          "uploads": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UiBundleUpload"
+            }
+          }
+        },
+        "required": [
+          "bundleVersion",
+          "expiresIn",
+          "uploads"
+        ]
+      }
+    }
+  }
+}

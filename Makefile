@@ -23,12 +23,17 @@ export DRUID_UI_S3_ENDPOINT ?= http://host.docker.internal:9000
 export DRUID_UI_S3_ACCESS_KEY ?= druid
 export DRUID_UI_S3_SECRET_KEY ?= druidpassword
 
-generate-api: ## Generate API types from OpenAPI spec
+generate-api: generate-publish-api ## Generate API types from OpenAPI spec
 	@echo "Generating API types from OpenAPI spec..."
 	@which oapi-codegen > /dev/null || (echo "Installing oapi-codegen..." && go install github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.5.1)
 	@PATH="$(shell go env GOPATH)/bin:$$PATH" oapi-codegen -config api/oapi-codegen.yaml api/openapi.yaml
 	@PATH="$(shell go env GOPATH)/bin:$$PATH" oapi-codegen -config api/dev-oapi-codegen.yaml api/dev.openapi.yaml
 	@PATH="$(shell go env GOPATH)/bin:$$PATH" oapi-codegen -config api/callback-oapi-codegen.yaml api/callback.openapi.yaml
+
+.PHONY: generate-publish-api
+generate-publish-api: ## Generate the client for Core UI publishing
+	@PATH="$(shell go env GOPATH)/bin:$$PATH" command -v oapi-codegen > /dev/null || go install github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.5.1
+	@PATH="$(shell go env GOPATH)/bin:$$PATH" oapi-codegen -config api/publish-oapi-codegen.yaml api/publish.openapi.json
 
 validate-api: ## Validate OpenAPI spec
 	@echo "Validating OpenAPI spec..."
@@ -36,10 +41,22 @@ validate-api: ## Validate OpenAPI spec
 	@PATH="$(shell go env GOPATH)/bin:$$PATH" oapi-codegen -config api/oapi-codegen.yaml api/openapi.yaml > /dev/null
 	@PATH="$(shell go env GOPATH)/bin:$$PATH" oapi-codegen -config api/dev-oapi-codegen.yaml api/dev.openapi.yaml > /dev/null
 	@PATH="$(shell go env GOPATH)/bin:$$PATH" oapi-codegen -config api/callback-oapi-codegen.yaml api/callback.openapi.yaml > /dev/null
+	@PATH="$(shell go env GOPATH)/bin:$$PATH" oapi-codegen -config api/publish-oapi-codegen.yaml api/publish.openapi.json > /dev/null
 	@echo "✓ OpenAPI spec is valid"
 
-build: generate-api ## Build Druid and helper binaries
-	CGO_ENABLED=0 go build -ldflags "-X github.com/highcard-dev/daemon/internal.Version=$(VERSION)" -o ./bin/druid ./apps/druid
+build: build-client build-runtime ## Build the CLI and runtime binaries
+
+.PHONY: build-client build-runtime check-client
+build-client: generate-api check-client ## Build the client-only Druid binary
+	CGO_ENABLED=0 go build -ldflags "-X github.com/highcard-dev/daemon/internal.Version=$(VERSION)" -o ./bin/druid ./apps/druid-client
+
+check-client: ## Check that the client stays independent of the runtime
+	@deps="$$(go list -deps ./apps/druid-client)" && if printf '%s\n' "$$deps" | grep -E '^(k8s[.]io/|sigs[.]k8s[.]io/|github[.]com/(docker|moby)/|github[.]com/highcard-dev/daemon/(internal/runtime|apps/druid/adapters/http)(/|$$))'; then \
+		echo "The Druid CLI must not link deployment runtime packages" >&2; exit 1; \
+	fi
+
+build-runtime: generate-api ## Build deployment runtime and worker tooling
+	CGO_ENABLED=0 go build -ldflags "-X github.com/highcard-dev/daemon/internal.Version=$(VERSION)" -o ./bin/druid-runtime ./apps/druid
 	CGO_ENABLED=0 go build -ldflags "-X github.com/highcard-dev/daemon/internal.Version=$(VERSION)" -o ./bin/druid-coldstarter ./apps/druid-coldstarter
 	CGO_ENABLED=0 go build -ldflags "-X github.com/highcard-dev/daemon/internal.Version=$(VERSION)" -o ./bin/druid-dev ./apps/druid-dev
 
@@ -61,10 +78,11 @@ build-dev-docker:
 	docker build . -f Dockerfile.dev --build-arg "VERSION=$(VERSION)" -t "$(DRUID_DEV_IMAGE)"
 
 build-x86-docker:
-	docker run -e GOOS=linux -e GOARCH=amd64 -it --rm -v ./:/app -w /app --entrypoint=/bin/bash docker.elastic.co/beats-dev/golang-crossbuild:1.22.5-main  -c 'CGO_ENABLED=1 go build -ldflags "-X github.com/highcard-dev/daemon/internal.Version=$(VERSION)" -o ./bin/x86/druid'
+	docker run -e GOOS=linux -e GOARCH=amd64 -it --rm -v ./:/app -w /app --entrypoint=/bin/bash docker.elastic.co/beats-dev/golang-crossbuild:1.22.5-main  -c 'CGO_ENABLED=1 go build -ldflags "-X github.com/highcard-dev/daemon/internal.Version=$(VERSION)" -o ./bin/x86/druid ./apps/druid-client'
 
 install: build ## Build and install Druid binaries
 	install -m 0755 ./bin/druid /usr/local/bin/druid
+	install -m 0755 ./bin/druid-runtime /usr/local/bin/druid-runtime
 	install -m 0755 ./bin/druid-coldstarter /usr/local/bin/druid-coldstarter
 	install -m 0755 ./bin/druid-dev /usr/local/bin/druid-dev
 
@@ -76,7 +94,7 @@ run: ## Run Daemon
 
 watch: k3d-build-local-images ## Build local runtime images, then run Daemon with auto reload.
 	@command -v air >/dev/null 2>&1 || go install github.com/air-verse/air@latest
-	DRUID_AUTH_JWKS_URL="$(DRUID_AUTH_JWKS_URL)" air --build.cmd "CGO_ENABLED=0 go build -ldflags '-X github.com/highcard-dev/daemon/internal.Version=$(VERSION)' -o ./bin/druid ./apps/druid" --build.full_bin "DRUID_REGISTRY_PLAIN_HTTP=true ./bin/druid $(DRUID_WATCH_ARGS)"
+	DRUID_AUTH_JWKS_URL="$(DRUID_AUTH_JWKS_URL)" air --build.cmd "CGO_ENABLED=0 go build -ldflags '-X github.com/highcard-dev/daemon/internal.Version=$(VERSION)' -o ./bin/druid-runtime ./apps/druid" --build.full_bin "DRUID_REGISTRY_PLAIN_HTTP=true ./bin/druid-runtime $(DRUID_WATCH_ARGS)"
 
 watch-windows: ## Build local runtime images, then run the daemon with auto reload inside WSL2.
 	@grep -qi microsoft /proc/sys/kernel/osrelease 2>/dev/null || (echo "watch-windows must run inside WSL2; use make watch on Linux or macOS." >&2; exit 1)

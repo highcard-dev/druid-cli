@@ -1,0 +1,5 @@
+package: publishapi
+output: internal/publishapi/generated.go
+generate:
+  client: true
+  models: true

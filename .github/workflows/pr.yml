@@ -50,6 +50,7 @@ jobs:
           name: build-artifacts
           path: |
             bin/druid
+            bin/druid-runtime
             bin/druid-coldstarter
             bin/druid-dev
             .docker/entrypoint.sh
@@ -80,6 +81,7 @@ jobs:
           prerelease: true
           files: |
             bin/druid
+            bin/druid-runtime
             bin/druid-coldstarter
             bin/druid-dev
             .docker/entrypoint.sh

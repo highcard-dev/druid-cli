@@ -9,7 +9,7 @@ WORKDIR /go
 
 ENV VERSION=${VERSION}
 
-RUN make build
+RUN make build-runtime
 
 # The binaries are in ./bin/ directory after build
 
@@ -34,7 +34,8 @@ RUN ARCH=$(uname -m) && \
     chmod +x /usr/bin/yq
 
 # Copy only the built binaries and entrypoint from builder
-COPY --from=builder /go/bin/druid* /usr/bin/
+COPY --from=builder /go/bin/druid-runtime /usr/bin/druid
+COPY --from=builder /go/bin/druid-coldstarter /go/bin/druid-dev /usr/bin/
 COPY --from=builder /entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 

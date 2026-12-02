@@ -9,8 +9,8 @@ import (
 	"regexp"
 	"strings"
 
+	druidcli "github.com/highcard-dev/daemon/apps/druid-client/cli"
 	coldstartercli "github.com/highcard-dev/daemon/apps/druid-coldstarter/adapters/cli"
-	druidcli "github.com/highcard-dev/daemon/apps/druid/adapters/cli"
 	"github.com/spf13/cobra"
 	"github.com/spf13/cobra/doc"
 )

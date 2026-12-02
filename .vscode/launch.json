@@ -40,7 +40,7 @@
             "request": "launch",
             "mode": "debug",
             "console": "integratedTerminal",
-            "program": "${workspaceFolder}/apps/druid",
+            "program": "${workspaceFolder}/apps/druid-client",
             "args": [
                 "validate",
                 "--strict",
@@ -53,7 +53,7 @@
             "request": "launch",
             "mode": "debug",
             "console": "integratedTerminal",
-            "program": "${workspaceFolder}/apps/druid",
+            "program": "${workspaceFolder}/apps/druid-client",
             "cwd": "${workspaceFolder}/${input:scrollPath}",
             "args": [
                 "update",
@@ -67,7 +67,7 @@
             "request": "launch",
             "mode": "debug",
             "console": "integratedTerminal",
-            "program": "${workspaceFolder}/apps/druid",
+            "program": "${workspaceFolder}/apps/druid-client",
             "cwd": "${workspaceFolder}/${input:scrollPath}",
             "args": [
                 "app_version"
@@ -79,7 +79,7 @@
             "request": "launch",
             "mode": "debug",
             "console": "integratedTerminal",
-            "program": "${workspaceFolder}/apps/druid",
+            "program": "${workspaceFolder}/apps/druid-client",
             "args": [
                 "version"
             ]
@@ -90,7 +90,7 @@
             "request": "launch",
             "mode": "debug",
             "console": "integratedTerminal",
-            "program": "${workspaceFolder}/apps/druid",
+            "program": "${workspaceFolder}/apps/druid-client",
             "cwd": "${workspaceFolder}",
             "args": [
                 "login",
@@ -108,7 +108,7 @@
             "request": "launch",
             "mode": "debug",
             "console": "integratedTerminal",
-            "program": "${workspaceFolder}/apps/druid",
+            "program": "${workspaceFolder}/apps/druid-client",
             "args": [
                 "pull",
                 "${input:artifactRef}",
@@ -121,7 +121,7 @@
             "request": "launch",
             "mode": "debug",
             "console": "integratedTerminal",
-            "program": "${workspaceFolder}/apps/druid",
+            "program": "${workspaceFolder}/apps/druid-client",
             "args": [
                 "push",
                 "${input:artifactRef}",
@@ -134,7 +134,7 @@
             "request": "launch",
             "mode": "debug",
             "console": "integratedTerminal",
-            "program": "${workspaceFolder}/apps/druid",
+            "program": "${workspaceFolder}/apps/druid-client",
             "args": [
                 "push",
                 "category",
@@ -149,7 +149,7 @@
             "request": "launch",
             "mode": "debug",
             "console": "integratedTerminal",
-            "program": "${workspaceFolder}/apps/druid",
+            "program": "${workspaceFolder}/apps/druid-client",
             "cwd": "${workspaceFolder}",
             "args": [
                 "--daemon-socket",
@@ -164,7 +164,7 @@
             "request": "launch",
             "mode": "debug",
             "console": "integratedTerminal",
-            "program": "${workspaceFolder}/apps/druid",
+            "program": "${workspaceFolder}/apps/druid-client",
             "args": [
                 "--daemon-socket",
                 "/tmp/druid-vscode-runtime.sock",
@@ -182,7 +182,7 @@
             "request": "launch",
             "mode": "debug",
             "console": "integratedTerminal",
-            "program": "${workspaceFolder}/apps/druid",
+            "program": "${workspaceFolder}/apps/druid-client",
             "args": [
                 "--daemon-socket",
                 "/tmp/druid-vscode-runtime.sock",
@@ -195,7 +195,7 @@
             "request": "launch",
             "mode": "debug",
             "console": "integratedTerminal",
-            "program": "${workspaceFolder}/apps/druid",
+            "program": "${workspaceFolder}/apps/druid-client",
             "args": [
                 "--daemon-socket",
                 "/tmp/druid-vscode-runtime.sock",
@@ -209,7 +209,7 @@
             "request": "launch",
             "mode": "debug",
             "console": "integratedTerminal",
-            "program": "${workspaceFolder}/apps/druid",
+            "program": "${workspaceFolder}/apps/druid-client",
             "args": [
                 "--daemon-socket",
                 "/tmp/druid-vscode-runtime.sock",
@@ -223,7 +223,7 @@
             "request": "launch",
             "mode": "debug",
             "console": "integratedTerminal",
-            "program": "${workspaceFolder}/apps/druid",
+            "program": "${workspaceFolder}/apps/druid-client",
             "args": [
                 "--daemon-socket",
                 "/tmp/druid-vscode-runtime.sock",
@@ -238,7 +238,7 @@
             "request": "launch",
             "mode": "debug",
             "console": "integratedTerminal",
-            "program": "${workspaceFolder}/apps/druid",
+            "program": "${workspaceFolder}/apps/druid-client",
             "args": [
                 "--daemon-socket",
                 "/tmp/druid-vscode-runtime.sock",
@@ -252,7 +252,7 @@
             "request": "launch",
             "mode": "debug",
             "console": "integratedTerminal",
-            "program": "${workspaceFolder}/apps/druid",
+            "program": "${workspaceFolder}/apps/druid-client",
             "args": [
                 "--daemon-socket",
                 "/tmp/druid-vscode-runtime.sock",

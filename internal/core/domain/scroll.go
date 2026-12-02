@@ -73,8 +73,9 @@ type UIDeclaration struct {
 }
 
 type UIPackageDeclaration struct {
-	BuildCommand string `yaml:"buildcommand,omitempty" json:"buildcommand,omitempty"`
-	WASM         string `yaml:"wasm" json:"wasm"`
+	BuildCommand string   `yaml:"buildcommand,omitempty" json:"buildcommand,omitempty"`
+	WASM         string   `yaml:"wasm" json:"wasm"`
+	Assets       []string `yaml:"assets,omitempty" json:"assets,omitempty"`
 }
 
 // Legacy pairs cannot be interpreted as self-contained UI artifacts.
