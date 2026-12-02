@@ -9,6 +9,9 @@ ports:
     port: 3306
 
 serve: "start"
+volumes:
+  data:
+    size: 1Gi
 commands:
   start:
     run: persistent
@@ -24,6 +27,7 @@ commands:
           MYSQL_ROOT_PASSWORD: from-secret:mysql-root-password
         mounts:
           - path: /var/lib/mysql
+            volume: data
             sub_path: mysql
 
   backup:
@@ -36,6 +40,7 @@ commands:
           - MYSQL_PWD=$(cat /run/secrets/mysql-root-password) mysqldump -h start -u root --all-databases > /backup/dump.sql
         mounts:
           - path: /backup
+            volume: data
             sub_path: backups
 
   stop:

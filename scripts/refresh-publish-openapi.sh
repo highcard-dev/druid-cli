@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# != 1 ]]; then
+  echo "Usage: $0 <Core OpenAPI JSON URL>" >&2
+  exit 1
+fi
+
+cd "$(dirname "$0")/.."
+spec="$(mktemp)"
+snapshot="$(mktemp)"
+trap 'rm -f "$spec" "$snapshot"' EXIT
+
+curl -fsS "$1" -o "$spec"
+jq -e '
+  .paths |= with_entries(select(.key == "/v1/apps" or (.key | startswith("/v1/apps/"))))
+  | .components.schemas |= with_entries(select(.key | IN("DeclareUiBundleInput", "DeclaredUiBundle", "CreateAppInput", "AppVisibility", "AppView", "UiBundleUpload")))
+  | select(.paths["/v1/apps/{id}/bundles"].post.operationId == "declareAppBundle")
+  | select(.paths["/v1/apps/{id}/bundles/{bundleVersion}/publish"].put.operationId == "publishAppBundle")
+  | select(.components.schemas.DeclareUiBundleInput.properties.scrollRef.type == "string")
+' "$spec" > "$snapshot"
+cp "$snapshot" api/publish.openapi.json
+make generate-publish-api

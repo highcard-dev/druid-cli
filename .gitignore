@@ -4,6 +4,9 @@
 *.tar.gz
 
 druid**
+!cmd/druid/
+!cmd/druid/**
+/bin/
 !apps/
 !apps/**
 !config/

@@ -55,14 +55,14 @@ func TestReplicasBelongToTheFinalPersistentContainer(t *testing.T) {
 
 func TestPrivateUIPackagePathValidation(t *testing.T) {
 	valid := testScroll(t, &Procedure{Image: "alpine:3.20"})
-	valid.UI = &UIDeclaration{Private: &UIPackageDeclaration{WASM: "private/dist/app.wasm"}}
+	valid.UI = &UIPackageDeclaration{WASM: "private/dist/app.wasm"}
 	if err := valid.Validate(false); err != nil {
 		t.Fatalf("Validate() valid UI error = %v", err)
 	}
 
-	for _, invalidPath := range []string{"", "../private/app.wasm", "public/app.wasm", "private/app.js"} {
+	for _, invalidPath := range []string{"", "../private/app.wasm", "/public/app.wasm", "private/app.js"} {
 		scroll := testScroll(t, &Procedure{Image: "alpine:3.20"})
-		scroll.UI = &UIDeclaration{Private: &UIPackageDeclaration{WASM: invalidPath}}
+		scroll.UI = &UIPackageDeclaration{WASM: invalidPath}
 		if err := scroll.Validate(false); err == nil {
 			t.Fatalf("Validate() path %q error = nil", invalidPath)
 		}
@@ -72,7 +72,7 @@ func TestPrivateUIPackagePathValidation(t *testing.T) {
 func TestUIRequiresExistingBuildCommand(t *testing.T) {
 	scroll := testScroll(t, &Procedure{Image: "alpine:3.20"})
 	declaration := &UIPackageDeclaration{WASM: "private/artifact.wasm"}
-	scroll.UI = &UIDeclaration{Private: declaration}
+	scroll.UI = declaration
 	if err := scroll.Validate(false); err != nil {
 		t.Fatal(err)
 	}
@@ -93,25 +93,6 @@ func TestSignalProcedureValidation(t *testing.T) {
 
 	if err := scroll.Validate(false); err != nil {
 		t.Fatalf("Validate() error = %v", err)
-	}
-}
-
-func TestPublicUIAndCombinedDeclarations(t *testing.T) {
-	for _, private := range []bool{false, true} {
-		scroll := testScroll(t, &Procedure{Image: "alpine:3.20"})
-		scroll.UI = &UIDeclaration{Public: &UIPackageDeclaration{WASM: "public/custom/app.wasm"}}
-		if private {
-			scroll.UI.Private = &UIPackageDeclaration{WASM: "private/dist/app.wasm"}
-		}
-		if err := scroll.Validate(false); err != nil {
-			t.Fatal(err)
-		}
-		for _, invalid := range []string{"", "private/app.wasm", "../public/app.wasm", "public/app.js"} {
-			scroll.UI.Public.WASM = invalid
-			if err := scroll.Validate(false); err == nil {
-				t.Fatalf("accepted public path %q", invalid)
-			}
-		}
 	}
 }
 

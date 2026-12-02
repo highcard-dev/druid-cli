@@ -6,7 +6,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/highcard-dev/daemon/internal/utils/logger"
+	"github.com/highcard-dev/druid-cli/internal/utils/logger"
 	"go.uber.org/zap"
 )
 

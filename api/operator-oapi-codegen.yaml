@@ -1,0 +1,5 @@
+package: operatorapi
+output: internal/operatorapi/generated.go
+generate:
+  client: true
+  models: true

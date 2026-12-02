@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/highcard-dev/daemon/internal/core/domain"
+	"github.com/highcard-dev/druid-cli/internal/core/domain"
 	ocidigest "github.com/opencontainers/go-digest"
 	v1 "github.com/opencontainers/image-spec/specs-go/v1"
 )
@@ -439,4 +439,42 @@ func TestFetchFileReadsScrollYAMLDescriptor(t *testing.T) {
 	if _, err := client.FetchFile(repoRef+":1.0", "missing.txt"); err == nil || !strings.Contains(err.Error(), "missing.txt not found") {
 		t.Fatalf("missing error = %v, want clear not found", err)
 	}
+}
+
+func TestPushAnnotatesNamedVolumeLayers(t *testing.T) {
+	folder := t.TempDir()
+	volumeDir := filepath.Join(folder, "data", "app")
+	if err := os.MkdirAll(volumeDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, "scroll.yaml"), []byte("name: game\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(volumeDir, "index.html"), []byte("fixture"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	srv := fakeRegistry(t)
+	client := &OciClient{credentialStore: NewCredentialStore(nil), plainHTTP: true}
+	scroll := &domain.File{Volumes: map[string]domain.Volume{
+		"app": {Size: "1Gi", Chunks: []*domain.Chunks{{Name: "index", Path: "index.html"}}},
+	}}
+	if _, err := client.Push(folder, strings.TrimPrefix(srv.URL, "http://")+"/test/game", "release", nil, false, scroll); err != nil {
+		t.Fatal(err)
+	}
+	response, err := http.Get(srv.URL + "/v2/test/game/manifests/release")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	var manifest v1.Manifest
+	if err := json.NewDecoder(response.Body).Decode(&manifest); err != nil {
+		t.Fatal(err)
+	}
+	for _, layer := range manifest.Layers {
+		if layer.Annotations["org.opencontainers.image.title"] == "data/app/index.html" &&
+			layer.Annotations["gg.druid.scroll.volume"] == "app" {
+			return
+		}
+	}
+	t.Fatalf("missing named volume layer: %+v", manifest.Layers)
 }

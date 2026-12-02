@@ -12,6 +12,9 @@ ports:
     port: 6379
 
 serve: "start"
+volumes:
+  data:
+    size: 1Gi
 commands:
   prepare:
     run: once
@@ -23,6 +26,7 @@ commands:
           LAB_MESSAGE: persistent services without coldstarter
         mounts:
           - path: /work
+            volume: data
         command:
           - sh
           - -c
@@ -42,6 +46,7 @@ commands:
         image: alpine:3.20
         mounts:
           - path: /work
+            volume: data
         command:
           - sh
           - -c
@@ -61,6 +66,7 @@ commands:
             keepAliveTraffic: 1b/5m
         mounts:
           - path: /data
+            volume: data
             sub_path: redis
         command:
           - redis-server
@@ -80,6 +86,7 @@ commands:
             keepAliveTraffic: 1b/5m
         mounts:
           - path: /site
+            volume: data
             sub_path: site
             read_only: true
         command:
@@ -98,6 +105,7 @@ commands:
         image: alpine:3.20
         mounts:
           - path: /work
+            volume: data
         command:
           - sh
           - -c
@@ -110,6 +118,7 @@ commands:
         image: alpine:3.20
         mounts:
           - path: /work
+            volume: data
         command:
           - sh
           - -c
@@ -126,6 +135,7 @@ commands:
         image: alpine:3.20
         mounts:
           - path: /work
+            volume: data
         command:
           - sh
           - -c

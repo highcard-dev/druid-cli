@@ -4,7 +4,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/highcard-dev/daemon/internal/utils/env"
+	"github.com/highcard-dev/druid-cli/internal/utils/env"
 	"go.uber.org/zap/zaptest"
 	"go.uber.org/zap/zaptest/observer"
 

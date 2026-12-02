@@ -2,6 +2,7 @@ package domain
 
 // CommandIdentity is an opt-in permission request, never a credential.
 type CommandIdentity struct {
+	AppID       string   `yaml:"app_id,omitempty" json:"app_id,omitempty"`
 	Permissions []string `yaml:"permissions" json:"permissions"`
 }
 
@@ -13,7 +14,7 @@ type RuntimeCommandIdentity struct {
 
 func ValidCommandPermission(permission string) bool {
 	switch permission {
-	case "commands:list", "commands:run", "commands:create", "commands:remove", "queue:read", "logs:read", "console:write", "runtime:read", "ui:publish":
+	case "commands:list", "commands:run", "commands:create", "commands:remove", "queue:read", "logs:read", "console:write", "runtime:read", "app:publish":
 		return true
 	}
 	return false

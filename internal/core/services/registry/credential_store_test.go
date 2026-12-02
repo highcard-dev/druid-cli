@@ -3,7 +3,7 @@ package registry
 import (
 	"testing"
 
-	"github.com/highcard-dev/daemon/internal/core/domain"
+	"github.com/highcard-dev/druid-cli/internal/core/domain"
 )
 
 func TestCredentialForRepoNormalizesRegistryHost(t *testing.T) {

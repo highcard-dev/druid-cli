@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -13,7 +14,7 @@ import (
 	"time"
 
 	semver "github.com/Masterminds/semver/v3"
-	"github.com/highcard-dev/daemon/internal/utils/logger"
+	"github.com/highcard-dev/druid-cli/internal/utils/logger"
 	"go.uber.org/zap"
 	"gopkg.in/yaml.v2"
 )
@@ -64,17 +65,26 @@ type File struct {
 	Ports       []Port                            `yaml:"ports" json:"ports"`
 	Commands    map[string]*CommandInstructionSet `yaml:"commands" json:"commands"`
 	Chunks      []*Chunks                         `yaml:"chunks" json:"chunks"`
-	UI          *UIDeclaration                    `yaml:"ui,omitempty" json:"ui,omitempty"`
+	Volumes     map[string]Volume                 `yaml:"volumes,omitempty" json:"volumes,omitempty"`
+	UI          *UIPackageDeclaration             `yaml:"ui,omitempty" json:"ui,omitempty"`
 }
 
-type UIDeclaration struct {
-	Private *UIPackageDeclaration `yaml:"private,omitempty" json:"private,omitempty"`
-	Public  *UIPackageDeclaration `yaml:"public,omitempty" json:"public,omitempty"`
+type Volume struct {
+	Size   string    `yaml:"size" json:"size"`
+	Chunks []*Chunks `yaml:"chunks,omitempty" json:"chunks,omitempty"`
+}
+
+var volumeNamePattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
+
+func ValidVolumeName(name string) bool {
+	return volumeNamePattern.MatchString(name)
 }
 
 type UIPackageDeclaration struct {
-	BuildCommand string `yaml:"buildcommand,omitempty" json:"buildcommand,omitempty"`
-	WASM         string `yaml:"wasm" json:"wasm"`
+	Volume       string   `yaml:"volume,omitempty" json:"volume,omitempty"`
+	BuildCommand string   `yaml:"buildcommand,omitempty" json:"buildcommand,omitempty"`
+	WASM         string   `yaml:"wasm" json:"wasm"`
+	Assets       []string `yaml:"assets,omitempty" json:"assets,omitempty"`
 }
 
 // Legacy pairs cannot be interpreted as self-contained UI artifacts.
@@ -172,6 +182,7 @@ func (p *Procedure) hasContainerFields() bool {
 }
 
 type Mount struct {
+	Volume   string `yaml:"volume,omitempty" json:"volume,omitempty"`
 	Path     string `yaml:"path" json:"path"`
 	SubPath  string `yaml:"sub_path,omitempty" json:"sub_path,omitempty"`
 	ReadOnly bool   `yaml:"read_only,omitempty" json:"read_only,omitempty"`
@@ -318,29 +329,32 @@ func (sc *Scroll) Validate(strict bool) error {
 			return fmt.Errorf("scroll serve command %s is not defined", sc.Serve)
 		}
 	}
-	if sc.UI != nil {
-		if sc.UI.Private == nil && sc.UI.Public == nil {
-			return fmt.Errorf("ui must declare a private or public package")
+	for name, volume := range sc.Volumes {
+		if !ValidVolumeName(name) {
+			return fmt.Errorf("invalid volume name %q", name)
 		}
-		for scope, declaration := range map[string]*UIPackageDeclaration{"private": sc.UI.Private, "public": sc.UI.Public} {
-			if declaration == nil {
-				continue
+		if strings.TrimSpace(volume.Size) == "" {
+			return fmt.Errorf("size is required for volume %q", name)
+		}
+	}
+	if ui := sc.UI; ui != nil {
+		if ui.BuildCommand != "" && sc.Commands[ui.BuildCommand] == nil {
+			return fmt.Errorf("unknown UI build command %q", ui.BuildCommand)
+		}
+		if ui.Volume != "" {
+			if _, exists := sc.Volumes[ui.Volume]; !exists {
+				return fmt.Errorf("unknown UI volume %q", ui.Volume)
 			}
-			if declaration.BuildCommand != "" && sc.Commands[declaration.BuildCommand] == nil {
-				return fmt.Errorf("%s ui buildcommand %q is not defined", scope, declaration.BuildCommand)
+		}
+		if path.Ext(ui.WASM) != ".wasm" {
+			return fmt.Errorf("ui.wasm must point to a WASM entry point")
+		}
+		seen := map[string]bool{}
+		for _, name := range append([]string{ui.WASM}, ui.Assets...) {
+			if !fs.ValidPath(name) || name == "." || seen[name] || strings.ContainsRune(name, '\\') {
+				return fmt.Errorf("invalid or duplicate UI file %q", name)
 			}
-			for extension, uiPath := range map[string]string{".wasm": declaration.WASM} {
-				cleaned := path.Clean(uiPath)
-				if uiPath == "" || path.IsAbs(uiPath) || cleaned != uiPath || cleaned == ".." || strings.HasPrefix(cleaned, "../") {
-					return fmt.Errorf("%s ui package path must be a normalized relative path", scope)
-				}
-				if !strings.HasPrefix(cleaned, scope+"/") {
-					return fmt.Errorf("%s ui package path must be rooted at %s/", scope, scope)
-				}
-				if path.Ext(cleaned) != extension {
-					return fmt.Errorf("%s ui package path must point to a %s file", scope, extension)
-				}
-			}
+			seen[name] = true
 		}
 	}
 
@@ -438,6 +452,11 @@ func (sc *Scroll) Validate(strict bool) error {
 				}
 				mountPaths := map[string]bool{}
 				for _, mount := range p.Mounts {
+					if sc.Volumes != nil || mount.Volume != "" {
+						if _, exists := sc.Volumes[mount.Volume]; !exists {
+							return fmt.Errorf("mount %s references undeclared volume %q", mount.Path, mount.Volume)
+						}
+					}
 					if mount.Path == "" {
 						return fmt.Errorf("mount path is required")
 					}
@@ -502,6 +521,17 @@ func (sc *Scroll) Validate(strict bool) error {
 			return nil
 		}
 		return fmt.Errorf("failed to read scroll directory - %w", err)
+	}
+	if strict && sc.Volumes != nil {
+		data, err := os.ReadDir(filepath.Join(sc.scrollDir, ScrollDataDir))
+		if err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		for _, entry := range data {
+			if _, declared := sc.Volumes[entry.Name()]; !declared || !entry.IsDir() {
+				return fmt.Errorf("packaged data must be under a declared volume: data/%s", entry.Name())
+			}
+		}
 	}
 	for _, entry := range entries {
 		var found = false

@@ -9,6 +9,9 @@ ports:
     port: 25565
 
 serve: "start"
+volumes:
+  data:
+    size: 1Gi
 commands:
   install:
     run: once
@@ -16,6 +19,7 @@ commands:
       - image: eclipse-temurin:21-jre
         mounts:
           - path: /server
+            volume: data
         working_dir: /server
         command:
           - sh
@@ -36,6 +40,7 @@ commands:
             keepAliveTraffic: 10kb/5m
         mounts:
           - path: /runtime
+            volume: data
             sub_path: .
         env:
           DRUID_ROOT: "/runtime"
@@ -50,6 +55,7 @@ commands:
             keepAliveTraffic: 10kb/5m
         mounts:
           - path: /server
+            volume: data
         working_dir: /server
         command:
           - java

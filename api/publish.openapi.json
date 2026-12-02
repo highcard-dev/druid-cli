@@ -1,0 +1,445 @@
+{
+  "openapi": "3.0.0",
+  "paths": {
+    "/v1/apps": {
+      "get": {
+        "operationId": "exploreApps",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AppView"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "",
+        "tags": [
+          "core"
+        ]
+      },
+      "post": {
+        "operationId": "createApp",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAppInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppView"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/apps/mine": {
+      "get": {
+        "operationId": "listMyApps",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AppView"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/apps/{id}": {
+      "get": {
+        "operationId": "getApp",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppView"
+                }
+              }
+            }
+          }
+        },
+        "summary": "",
+        "tags": [
+          "core"
+        ]
+      },
+      "patch": {
+        "operationId": "updateAppVisibility",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppVisibility"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppView"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/apps/deployments/{id}": {
+      "delete": {
+        "operationId": "retireDeploymentApps",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/apps/{id}/bundles": {
+      "post": {
+        "operationId": "declareAppBundle",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeclareUiBundleInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeclaredUiBundle"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/apps/{id}/bundles/{bundleVersion}/publish": {
+      "put": {
+        "operationId": "publishAppBundle",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "bundleVersion",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppView"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": [
+          "core"
+        ]
+      }
+    }
+  },
+  "info": {
+    "title": "Core Service",
+    "description": "REST Api Service for core operations",
+    "version": "1.0",
+    "contact": {}
+  },
+  "tags": [
+    {
+      "name": "core",
+      "description": ""
+    }
+  ],
+  "servers": [],
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "type": "http"
+      }
+    },
+    "schemas": {
+      "AppView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ownerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "public": {
+            "type": "boolean"
+          },
+          "forcePrivate": {
+            "type": "boolean"
+          },
+          "deploymentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "bundleVersion": {
+            "type": "string",
+            "nullable": true
+          },
+          "scrollDigest": {
+            "type": "string"
+          },
+          "wasmUrl": {
+            "type": "string"
+          },
+          "bundleBaseUrl": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "ownerId",
+          "name",
+          "description",
+          "public",
+          "forcePrivate",
+          "deploymentId",
+          "bundleVersion"
+        ]
+      },
+      "CreateAppInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "public": {
+            "type": "boolean"
+          },
+          "deploymentId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "AppVisibility": {
+        "type": "object",
+        "properties": {
+          "public": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "public"
+        ]
+      },
+      "DeclareUiBundleInput": {
+        "type": "object",
+        "properties": {
+          "scrollRef": {
+            "type": "string",
+            "description": "Owned private Scroll OCI reference pinned by digest"
+          }
+        },
+        "required": [
+          "scrollRef"
+        ]
+      },
+      "UiBundleUpload": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "putUrl": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "putUrl"
+        ]
+      },
+      "DeclaredUiBundle": {
+        "type": "object",
+        "properties": {
+          "bundleVersion": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expiresIn": {
+            "type": "number",
+            "description": "Lifetime of the PUT URLs in seconds"
+          },
+          "uploads": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UiBundleUpload"
+            }
+          }
+        },
+        "required": [
+          "bundleVersion",
+          "expiresIn",
+          "uploads"
+        ]
+      }
+    }
+  }
+}

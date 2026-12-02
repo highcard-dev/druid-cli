@@ -1,0 +1,115 @@
+openapi: 3.0.3
+info:
+  title: Druid Operator runtime API
+  version: 1.0.0
+  description: Deployment-owner routes mounted by the Operator's embedded runtime.
+x-upstream-source: https://github.com/highcard-dev/monorepo/blob/314dac751d54830ea11945870de482cfc5a3c164/apps/deployment/runtime/apps/druid/adapters/http/handlers/routes.go
+security:
+  - bearerAuth: []
+paths:
+  /{id}/api/v1/health:
+    parameters: [ { $ref: '#/components/parameters/DeploymentID' } ]
+    get:
+      operationId: getHealth
+      responses:
+        '200': { $ref: '#/components/responses/Object' }
+  /{id}/api/v1/scroll:
+    parameters: [ { $ref: '#/components/parameters/DeploymentID' } ]
+    get:
+      operationId: getScroll
+      responses:
+        '200': { $ref: '#/components/responses/Object' }
+  /{id}/api/v1/release:
+    parameters: [ { $ref: '#/components/parameters/DeploymentID' } ]
+    get:
+      operationId: getRelease
+      responses:
+        '200': { $ref: '#/components/responses/Object' }
+  /{id}/api/v1/queue:
+    parameters: [ { $ref: '#/components/parameters/DeploymentID' } ]
+    get:
+      operationId: getQueue
+      responses:
+        '200': { $ref: '#/components/responses/Object' }
+  /{id}/api/v1/ports:
+    parameters: [ { $ref: '#/components/parameters/DeploymentID' } ]
+    get:
+      operationId: getPorts
+      responses:
+        '200':
+          description: Deployment ports
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { type: object, additionalProperties: true }
+  /{id}/api/v1/consoles:
+    parameters: [ { $ref: '#/components/parameters/DeploymentID' } ]
+    get:
+      operationId: getConsoles
+      responses:
+        '200': { $ref: '#/components/responses/Object' }
+  /{id}/api/v1/token:
+    parameters: [ { $ref: '#/components/parameters/DeploymentID' } ]
+    get:
+      operationId: getConsoleToken
+      responses:
+        '200':
+          description: Short-lived deployment console token
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token]
+                properties:
+                  token: { type: string }
+  /{id}/api/v1/command:
+    parameters: [ { $ref: '#/components/parameters/DeploymentID' } ]
+    post:
+      operationId: runCommand
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RunCommandInput'
+      responses:
+        '200': { description: Command started or completed when sync was requested }
+  /{id}/api/v1/apps/{appId}/publish:
+    parameters:
+      - { $ref: '#/components/parameters/DeploymentID' }
+      - { name: appId, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: publishDeploymentApp
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                with_build: { type: boolean }
+      responses:
+        '200': { $ref: '#/components/responses/Object' }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    DeploymentID:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+  responses:
+    Object:
+      description: Deployment data
+      content:
+        application/json:
+          schema: { type: object, additionalProperties: true }
+  schemas:
+    RunCommandInput:
+      type: object
+      required: [command, sync]
+      properties:
+        command: { type: string }
+        sync: { type: boolean }

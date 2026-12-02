@@ -1,83 +1,71 @@
-name: Build new version
+name: Release Druid CLI
 on:
-  push:
-    branches: [master]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable release tag, e.g. v1.0.0
+        required: true
+        type: string
+
+concurrency: druid-cli-release
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "^1.24"
-      - uses: azure/setup-kubectl@v4
-      - run: make test-integration
-        name: Run CLI backend integration tests
-      - run: make test
-        name: Unit tests
-
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "^1.24"
-      - run: make build
-        name: Build
-      - uses: actions/upload-artifact@v4
-        name: Upload build artifacts
-        with:
-          name: build-artifacts
-          path: |
-            bin/druid
-            bin/druid-coldstarter
-            bin/druid-dev
-            .docker/entrypoint.sh
-            .docker/druid-install-command.sh
-
   release:
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
-    needs: [test, build]
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-      version_tag: ${{ steps.version.outputs.version_tag }}
-      increment: ${{ steps.version.outputs.increment }}
+    permissions:
+      contents: write
+      packages: write
+    env:
+      VERSION: ${{ inputs.version }}
+      IMAGE: ghcr.io/highcard-dev/druid-cli
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: paulhatch/semantic-version@v5.4.0
-        id: version
+      - name: Check release version
+        run: |
+          [[ "$VERSION" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          latest=$(gh release view --json tagName --jq .tagName)
+          [[ $(printf '%s\n' "$latest" "$VERSION" | sort -V | tail -1) == "$VERSION" && "$latest" != "$VERSION" ]]
+          if git show-ref --verify --quiet "refs/tags/$VERSION"; then exit 1; fi
+      - uses: actions/setup-go@v5
         with:
-          bump_each_commit: true
-
-      - run: make build
-        name: Build
+          go-version-file: go.mod
+      - run: make validate-api && make test && make build
+      - name: Check binary and write checksum
+        run: |
+          [[ "$(bin/druid version 2>&1)" == "Version: $VERSION" ]]
+          cd bin && sha256sum druid > druid.sha256
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: candidate
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          build-args: VERSION=${{ inputs.version }}
+          push: true
+          tags: ghcr.io/highcard-dev/druid-cli:sha-${{ github.sha }}
+      - name: Verify both images and publish release
         env:
-          VERSION: ${{ steps.version.outputs.version_tag }}
-      - name: Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.version.outputs.version_tag }}
-          prerelease: ${{ steps.version.outputs.increment != 0 }}
-          make_latest: true
-          files: |
-            bin/druid
-            bin/druid-coldstarter
-            bin/druid-dev
-            .docker/entrypoint.sh
-            .docker/druid-install-command.sh
+          DIGEST: ${{ steps.candidate.outputs.digest }}
+        run: |
+          for arch in amd64 arm64; do
+            [[ "$(docker run --rm --platform linux/$arch "$IMAGE@$DIGEST" version 2>&1 | tail -1)" == "Version: $VERSION" ]]
+            docker run --rm --platform linux/$arch "$IMAGE@$DIGEST" app publish --help
+          done
+          docker buildx imagetools create --tag "$IMAGE:$VERSION" "$IMAGE@$DIGEST"
+          cat > "$RUNNER_TEMP/notes.md" <<NOTES
+          The standalone client manages deployments through the Druid Operator. Runtime workers and daemon commands now ship with the Operator runtime.
 
-  docker-builds:
-    needs: release
-    uses: ./.github/workflows/docker-builds.yml
-    with:
-      version_tag: ${{ needs.release.outputs.version_tag }}
-      version: ${{ needs.release.outputs.version }}
-      is_pr: false
-    secrets:
-      DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
-      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-      DRUID_ARTIFACTS_REGISTRY_USERNAME: ${{ vars.DRUID_ARTIFACTS_REGISTRY_USERNAME }}
-      DRUID_ARTIFACTS_REGISTRY_TOKEN: ${{ secrets.DRUID_ARTIFACTS_REGISTRY_TOKEN }}
+          Sign in with \`druid login\`. Registry credentials use \`druid registry login\`. Create an App with \`druid app create\` and publish its Scroll bundle with \`druid app publish <app-id> --release <pinned-scroll>\`.
+
+          Download the Linux amd64 binary and verify with \`sha256sum -c druid.sha256\`. The Linux amd64/arm64 publishing image is \`$IMAGE@$DIGEST\`.
+          NOTES
+          gh release create "$VERSION" bin/druid bin/druid.sha256 --target "$GITHUB_SHA" --latest --title "$VERSION" --notes-file "$RUNNER_TEMP/notes.md"
