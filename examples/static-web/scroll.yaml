@@ -9,6 +9,9 @@ ports:
     port: 80
 
 serve: "start"
+volumes:
+  data:
+    size: 1Gi
 commands:
   build:
     run: once
@@ -16,6 +19,7 @@ commands:
       - image: alpine:3.20
         mounts:
           - path: /site
+            volume: data
         command:
           - sh
           - -c
@@ -33,6 +37,7 @@ commands:
             keepAliveTraffic: 1b/5m
         mounts:
           - path: /usr/share/nginx/html
+            volume: data
             sub_path: public
 
   stop:

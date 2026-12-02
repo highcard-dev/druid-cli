@@ -16,9 +16,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/highcard-dev/daemon/internal/core/domain"
-	"github.com/highcard-dev/daemon/internal/utils"
-	"github.com/highcard-dev/daemon/internal/utils/logger"
+	"github.com/highcard-dev/druid-cli/internal/core/domain"
+	"github.com/highcard-dev/druid-cli/internal/utils"
+	"github.com/highcard-dev/druid-cli/internal/utils/logger"
 	v1 "github.com/opencontainers/image-spec/specs-go/v1"
 	"go.uber.org/zap"
 	"oras.land/oras-go/v2"
@@ -839,7 +839,37 @@ func (c *OciClient) PushWithOptions(folder string, repo string, tag string, over
 	// Pack data directory chunks.
 	dataDir := utils.GetDataDirFromScrollDir(folder)
 	dataExists, _ := utils.FileExists(dataDir)
-	if dataExists {
+	if scrollFile != nil && scrollFile.Volumes != nil && !options.PreserveReleaseManifest {
+		volumeNames := make([]string, 0, len(scrollFile.Volumes))
+		for name := range scrollFile.Volumes {
+			volumeNames = append(volumeNames, name)
+		}
+		sort.Strings(volumeNames)
+		for _, name := range volumeNames {
+			if !domain.ValidVolumeName(name) {
+				return v1.Descriptor{}, fmt.Errorf("invalid volume name %q", name)
+			}
+			volume := scrollFile.Volumes[name]
+			if len(volume.Chunks) == 0 {
+				continue
+			}
+			volumePath := filepath.Join(domain.ScrollDataDir, name)
+			chunks, err := utils.AutoChunkDataDir(filepath.Join(folder, volumePath), volume.Chunks)
+			if err != nil {
+				return v1.Descriptor{}, fmt.Errorf("pack volume %s: %w", name, err)
+			}
+			for _, chunk := range chunks {
+				layerPath := filepath.Join(volumePath, chunk.Path)
+				desc, err := fs.Add(ctx, layerPath, string(domain.ArtifactTypeScrollData), layerPath)
+				if err != nil {
+					return v1.Descriptor{}, fmt.Errorf("pack volume %s chunk %s: %w", name, chunk.Name, err)
+				}
+				annotateDescriptorMode(folder, layerPath, &desc)
+				desc.Annotations["gg.druid.scroll.volume"] = name
+				descriptorsForRoot = append(descriptorsForRoot, desc)
+			}
+		}
+	} else if dataExists {
 		var explicitChunks []*domain.Chunks
 		// A backup is a complete runtime snapshot, not the release's curated
 		// chunk selection. Include files created since installation as well.

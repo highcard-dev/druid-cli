@@ -9,9 +9,7 @@ import (
 	"regexp"
 	"strings"
 
-	druidcli "github.com/highcard-dev/daemon/apps/druid-client/cli"
-	coldstartercli "github.com/highcard-dev/daemon/apps/druid-coldstarter/adapters/cli"
-	"github.com/spf13/cobra"
+	druidcli "github.com/highcard-dev/druid-cli/internal/cli"
 	"github.com/spf13/cobra/doc"
 )
 
@@ -57,15 +55,8 @@ func main() {
 		return fmt.Sprintf(headerTemplate, title, sidebarLabel)
 	}
 
-	roots := []*cobra.Command{
-		druidcli.RootCmd,
-		coldstartercli.NewRootCommand(),
-	}
-	for _, root := range roots {
-		err := doc.GenMarkdownTreeCustom(root, cliDocsDir, filePrepender, linkhandler)
-		if err != nil {
-			log.Fatal(err)
-		}
+	if err := doc.GenMarkdownTreeCustom(druidcli.RootCmd, cliDocsDir, filePrepender, linkhandler); err != nil {
+		log.Fatal(err)
 	}
 
 	err := filepath.Walk(cliDocsDir, func(path string, info os.FileInfo, err error) error {

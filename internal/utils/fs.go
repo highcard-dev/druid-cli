@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/highcard-dev/daemon/internal/core/domain"
+	"github.com/highcard-dev/druid-cli/internal/core/domain"
 )
 
 func FileExists(path string) (bool, error) {

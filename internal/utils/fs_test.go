@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/highcard-dev/daemon/internal/core/domain"
+	"github.com/highcard-dev/druid-cli/internal/core/domain"
 )
 
 func TestAutoChunkDataDirExplicitChunksKeepPlainPaths(t *testing.T) {

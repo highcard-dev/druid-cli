@@ -3,7 +3,7 @@ package registry
 import (
 	"strings"
 
-	"github.com/highcard-dev/daemon/internal/core/domain"
+	"github.com/highcard-dev/druid-cli/internal/core/domain"
 	"oras.land/oras-go/v2/registry/remote/auth"
 )
 
