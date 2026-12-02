@@ -34,10 +34,10 @@ func TestPublishUsesPinnedScrollAndUploadsBeforeFinalize(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			dir := t.TempDir()
 			scrollPath := filepath.Join(dir, "scroll.yaml")
-			ui := "ui:\n  public:\n    wasm: " + wasm + "\n    assets: [" + asset + "]\n"
+			ui := "ui:\n  wasm: " + wasm + "\n  assets: [" + asset + "]\n"
 			bundleRoot := ""
 			if test.volume {
-				ui += "    volume: app\n"
+				ui += "  volume: app\n"
 				bundleRoot = "data/app"
 			}
 			for name, contents := range map[string]string{
@@ -58,7 +58,7 @@ func TestPublishUsesPinnedScrollAndUploadsBeforeFinalize(t *testing.T) {
 			var calls []string
 			gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
-				case "/core/v1/public-uis/game/bundles":
+				case "/core/v1/apps/game/bundles":
 					calls = append(calls, "declare")
 					if r.Method != http.MethodPost || r.Header.Get("Authorization") != "Bearer fixture" {
 						t.Error("invalid declaration request")
@@ -91,7 +91,7 @@ func TestPublishUsesPinnedScrollAndUploadsBeforeFinalize(t *testing.T) {
 						t.Errorf("got body %q and type %q, %v", body, r.Header.Get("Content-Type"), err)
 					}
 					w.WriteHeader(test.putStatus)
-				case "/core/v1/public-uis/game/bundles/" + version + "/publish":
+				case "/core/v1/apps/game/bundles/" + version + "/publish":
 					calls = append(calls, "finalize")
 					if r.Method != http.MethodPut || r.Header.Get("Authorization") != "Bearer fixture" {
 						t.Error("invalid finalize request")
@@ -105,7 +105,7 @@ func TestPublishUsesPinnedScrollAndUploadsBeforeFinalize(t *testing.T) {
 			}))
 			defer gateway.Close()
 
-			got, err := publishScrollUI(t.Context(), gateway.URL+"/core", "fixture", ref, scrollPath)
+			got, err := publishScrollUI(t.Context(), gateway.URL+"/core", "fixture", "game", ref, scrollPath, "")
 			if test.wantError != "" {
 				if err == nil || !strings.Contains(err.Error(), test.wantError) {
 					t.Fatalf("got %v, expected %q", err, test.wantError)

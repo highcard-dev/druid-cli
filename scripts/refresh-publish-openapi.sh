@@ -13,10 +13,10 @@ trap 'rm -f "$spec" "$snapshot"' EXIT
 
 curl -fsS "$1" -o "$spec"
 jq -e '
-  .paths |= with_entries(select(.key == "/v1/public-uis" or (.key | startswith("/v1/public-uis/"))))
-  | .components.schemas |= with_entries(select(.key | IN("DeclareUiBundleInput", "DeclaredUiBundle", "PublicUiListing", "UiBundleUpload")))
-  | select(.paths["/v1/public-uis/{slug}/bundles"].post.operationId == "declarePublicUiBundle")
-  | select(.paths["/v1/public-uis/{slug}/bundles/{bundleVersion}/publish"].put.operationId == "publishPublicUiBundle")
+  .paths |= with_entries(select(.key == "/v1/apps" or (.key | startswith("/v1/apps/"))))
+  | .components.schemas |= with_entries(select(.key | IN("DeclareUiBundleInput", "DeclaredUiBundle", "CreateAppInput", "AppVisibility", "AppView", "UiBundleUpload")))
+  | select(.paths["/v1/apps/{id}/bundles"].post.operationId == "declareAppBundle")
+  | select(.paths["/v1/apps/{id}/bundles/{bundleVersion}/publish"].put.operationId == "publishAppBundle")
   | select(.components.schemas.DeclareUiBundleInput.properties.scrollRef.type == "string")
 ' "$spec" > "$snapshot"
 cp "$snapshot" api/publish.openapi.json

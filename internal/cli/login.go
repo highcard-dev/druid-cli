@@ -20,9 +20,9 @@ var LoginCommand = &cobra.Command{
 Supports multiple registries with path-based credential matching.
 
 Examples:
-  druid login --host registry-1.docker.io -u user -p pass
-  druid login --host artifacts.druid.gg/project1 -u user1 -p pass1
-  druid login --host artifacts.druid.gg/project2 -u user2 -p pass2`,
+  druid registry login --host registry-1.docker.io -u user -p pass
+  druid registry login --host artifacts.druid.gg/project1 -u user1 -p pass1
+  druid registry login --host artifacts.druid.gg/project2 -u user2 -p pass2`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 
 		if err := registry.ValidateCredentials(registryHost, registryUser, registryPassword); err != nil {
@@ -60,7 +60,9 @@ Examples:
 }
 
 func init() {
-	RootCmd.AddCommand(LoginCommand)
+	registry := &cobra.Command{Use: "registry", Short: "Manage OCI registry credentials"}
+	registry.AddCommand(LoginCommand)
+	RootCmd.AddCommand(registry, newDeviceLoginCommand())
 	LoginCommand.Flags().StringVar(&registryHost, "host", "", "OCI registry host (e.g., artifacts.druid.gg/project1)")
 	LoginCommand.Flags().StringVarP(&registryUser, "user", "u", "", "username")
 	LoginCommand.Flags().StringVarP(&registryPassword, "password", "p", "", "User password")

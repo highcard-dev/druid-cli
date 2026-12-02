@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -65,7 +66,7 @@ type File struct {
 	Commands    map[string]*CommandInstructionSet `yaml:"commands" json:"commands"`
 	Chunks      []*Chunks                         `yaml:"chunks" json:"chunks"`
 	Volumes     map[string]Volume                 `yaml:"volumes,omitempty" json:"volumes,omitempty"`
-	UI          *UIDeclaration                    `yaml:"ui,omitempty" json:"ui,omitempty"`
+	UI          *UIPackageDeclaration             `yaml:"ui,omitempty" json:"ui,omitempty"`
 }
 
 type Volume struct {
@@ -77,11 +78,6 @@ var volumeNamePattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])
 
 func ValidVolumeName(name string) bool {
 	return volumeNamePattern.MatchString(name)
-}
-
-type UIDeclaration struct {
-	Private *UIPackageDeclaration `yaml:"private,omitempty" json:"private,omitempty"`
-	Public  *UIPackageDeclaration `yaml:"public,omitempty" json:"public,omitempty"`
 }
 
 type UIPackageDeclaration struct {
@@ -341,33 +337,24 @@ func (sc *Scroll) Validate(strict bool) error {
 			return fmt.Errorf("size is required for volume %q", name)
 		}
 	}
-	if sc.UI != nil {
-		if sc.UI.Private == nil && sc.UI.Public == nil {
-			return fmt.Errorf("ui must declare a private or public package")
+	if ui := sc.UI; ui != nil {
+		if ui.BuildCommand != "" && sc.Commands[ui.BuildCommand] == nil {
+			return fmt.Errorf("unknown UI build command %q", ui.BuildCommand)
 		}
-		for scope, declaration := range map[string]*UIPackageDeclaration{"private": sc.UI.Private, "public": sc.UI.Public} {
-			if declaration == nil {
-				continue
+		if ui.Volume != "" {
+			if _, exists := sc.Volumes[ui.Volume]; !exists {
+				return fmt.Errorf("unknown UI volume %q", ui.Volume)
 			}
-			if declaration.BuildCommand != "" && sc.Commands[declaration.BuildCommand] == nil {
-				return fmt.Errorf("%s ui buildcommand %q is not defined", scope, declaration.BuildCommand)
+		}
+		if path.Ext(ui.WASM) != ".wasm" {
+			return fmt.Errorf("ui.wasm must point to a WASM entry point")
+		}
+		seen := map[string]bool{}
+		for _, name := range append([]string{ui.WASM}, ui.Assets...) {
+			if !fs.ValidPath(name) || name == "." || seen[name] || strings.ContainsRune(name, '\\') {
+				return fmt.Errorf("invalid or duplicate UI file %q", name)
 			}
-			for extension, uiPath := range map[string]string{".wasm": declaration.WASM} {
-				cleaned := path.Clean(uiPath)
-				if uiPath == "" || path.IsAbs(uiPath) || cleaned != uiPath || cleaned == ".." || strings.HasPrefix(cleaned, "../") {
-					return fmt.Errorf("%s ui package path must be a normalized relative path", scope)
-				}
-				if declaration.Volume != "" {
-					if _, exists := sc.Volumes[declaration.Volume]; !exists {
-						return fmt.Errorf("%s ui references undeclared volume %q", scope, declaration.Volume)
-					}
-				} else if !strings.HasPrefix(cleaned, scope+"/") {
-					return fmt.Errorf("%s ui package path must be rooted at %s/ or declare its volume", scope, scope)
-				}
-				if path.Ext(cleaned) != extension {
-					return fmt.Errorf("%s ui package path must point to a %s file", scope, extension)
-				}
-			}
+			seen[name] = true
 		}
 	}
 

@@ -75,10 +75,20 @@ paths:
               $ref: '#/components/schemas/RunCommandInput'
       responses:
         '200': { description: Command started or completed when sync was requested }
-  /{id}/api/v1/ui/packages:
-    parameters: [ { $ref: '#/components/parameters/DeploymentID' } ]
-    get:
-      operationId: getUIPackages
+  /{id}/api/v1/apps/{appId}/publish:
+    parameters:
+      - { $ref: '#/components/parameters/DeploymentID' }
+      - { name: appId, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: publishDeploymentApp
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                with_build: { type: boolean }
       responses:
         '200': { $ref: '#/components/responses/Object' }
 components:

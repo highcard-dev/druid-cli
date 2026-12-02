@@ -3,7 +3,7 @@ package cli
 import "testing"
 
 func TestRootExposesOnlySupportedClientCommands(t *testing.T) {
-	for _, name := range []string{"pull", "push", "login", "validate", "publish", "health", "inspect", "release", "queue", "ports", "run", "console", "ui"} {
+	for _, name := range []string{"pull", "push", "login", "validate", "health", "inspect", "release", "queue", "ports", "run", "console", "app"} {
 		cmd, _, err := RootCmd.Find([]string{name})
 		if err != nil || cmd == nil || cmd.Name() != name {
 			t.Fatalf("druid should expose %q", name)

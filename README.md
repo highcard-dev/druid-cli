@@ -10,8 +10,8 @@ For a local checkout, `make build` outputs `bin/druid`.
 
 ## Work with a running deployment
 
-Set `DRUID_OPERATOR_URL` to the Operator's public runtime API base URL, and
-`DRUID_API_TOKEN` to your Druid bearer token. You can also set the URL per
+Set `DRUID_OPERATOR_URL` to the Operator's public runtime API base URL, and run
+`druid login` to approve the CLI in your browser. The CLI saves the session in your system credential store. Set `DRUID_AUTH_URL` to use a different Better Auth base URL. You can also set the URL per
 invocation with `--operator-url`.
 
 | Command | Operation |
@@ -24,49 +24,40 @@ invocation with `--operator-url`.
 | `druid run <deployment> <command> [--wait]` | Run an existing Scroll command |
 | `druid console list <deployment>` | List console IDs |
 | `druid console logs <deployment> <console>` | Stream a console's output |
-| `druid deployment-ui list <deployment>` | Show deployment UI packages |
+| `druid deployment-ui publish <deployment> <app-id>` | Publish a bundle built in the cluster |
 
 Read commands emit JSON, except for the console stream.
 
 ## Package a Scroll
 
-Use `druid login` for OCI registry credentials. Use `druid validate <directory>`
+Use `druid registry login` for OCI registry credentials. Use `druid validate <directory>`
 to check a Scroll, `druid push <registry>/<project>/<name>:<tag> <directory>` to
 package and upload it, or `druid pull <reference> [directory]` to fetch it.
 A successful push prints its immutable OCI reference to stdout. Named volume
 chunks are packaged from `data/<volume>/`, using the volume declaration in
 `scroll.yaml`.
 
-## Publish a standalone Druid UI
+## Publish an App
 
-Build the WASM and assets locally or in CI. Declare the output in `scroll.yaml`.
+Set `DRUID_API_URL` to override the default Core URL (`https://api.druid.gg/core`). An App has a stable ID and its own visibility.
+Declare the built files in your Scroll and push it to your registry project.
 
 ```yaml
 ui:
-  public:
-    wasm: public/game.wasm
-    assets:
-      - public/images/game.png
-      - public/audio/music.ogg
+  wasm: dist/game.wasm
+  assets: [dist/icon.png]
 ```
-
-Paths are relative to the Scroll directory. If the UI declares a named
-`volume`, the CLI reads the files relative to `data/<volume>/`.
-
-Set `DRUID_API_URL` to the Core API base URL or the gateway's Core URL
-including its `/core` prefix. Use the same `DRUID_API_TOKEN` for authenticated
-publishing.
 
 ```sh
-release=$(druid push "$SCROLL_REPOSITORY:$SCROLL_TAG" .)
-druid publish ./scroll.yaml --release "$release"
-druid ui list
-druid ui show "$OWNER_ID" "$SCROLL_NAME"
+release=$(druid push "$repository:release" .)
+app=$(druid app create --name game --public | jq -r .id)
+druid app publish "$app" --release "$release"
+druid app visibility "$app" private
 ```
 
-Core reads the pinned Scroll file, signs one PUT URL per declared file, and
-publishes the version after all files arrive. The CLI uploads directly to
-object storage and prints the public WASM URL.
+`druid app list` shows your Apps. `druid app explore` lists public Apps with a live bundle.
+`druid publish <app-id>` is a shortcut for `druid app publish <app-id>`.
+The same publisher runs inside Kubernetes with a deployment credential mounted at `DRUID_TOKEN_FILE`.
 
 ## API generation
 

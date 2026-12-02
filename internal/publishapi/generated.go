@@ -21,6 +21,34 @@ const (
 	BearerScopes = "bearer.Scopes"
 )
 
+// AppView defines model for AppView.
+type AppView struct {
+	BundleBaseUrl *string            `json:"bundleBaseUrl,omitempty"`
+	BundleVersion *string            `json:"bundleVersion"`
+	DeploymentId  *string            `json:"deploymentId"`
+	Description   string             `json:"description"`
+	ForcePrivate  bool               `json:"forcePrivate"`
+	Id            openapi_types.UUID `json:"id"`
+	Name          string             `json:"name"`
+	OwnerId       openapi_types.UUID `json:"ownerId"`
+	Public        bool               `json:"public"`
+	ScrollDigest  *string            `json:"scrollDigest,omitempty"`
+	WasmUrl       *string            `json:"wasmUrl,omitempty"`
+}
+
+// AppVisibility defines model for AppVisibility.
+type AppVisibility struct {
+	Public bool `json:"public"`
+}
+
+// CreateAppInput defines model for CreateAppInput.
+type CreateAppInput struct {
+	DeploymentId *openapi_types.UUID `json:"deploymentId,omitempty"`
+	Description  *string             `json:"description,omitempty"`
+	Name         *string             `json:"name,omitempty"`
+	Public       *bool               `json:"public,omitempty"`
+}
+
 // DeclareUiBundleInput defines model for DeclareUiBundleInput.
 type DeclareUiBundleInput struct {
 	// ScrollRef Owned private Scroll OCI reference pinned by digest
@@ -36,25 +64,20 @@ type DeclaredUiBundle struct {
 	Uploads   []UiBundleUpload `json:"uploads"`
 }
 
-// PublicUiListing defines model for PublicUiListing.
-type PublicUiListing struct {
-	// BundleBaseUrl Directory URL with a trailing slash for resolving relative asset paths
-	BundleBaseUrl string             `json:"bundleBaseUrl"`
-	BundleVersion openapi_types.UUID `json:"bundleVersion"`
-	OwnerId       openapi_types.UUID `json:"ownerId"`
-	ScrollDigest  string             `json:"scrollDigest"`
-	Slug          string             `json:"slug"`
-	WasmUrl       string             `json:"wasmUrl"`
-}
-
 // UiBundleUpload defines model for UiBundleUpload.
 type UiBundleUpload struct {
 	Path   string `json:"path"`
 	PutUrl string `json:"putUrl"`
 }
 
-// DeclarePublicUiBundleJSONRequestBody defines body for DeclarePublicUiBundle for application/json ContentType.
-type DeclarePublicUiBundleJSONRequestBody = DeclareUiBundleInput
+// CreateAppJSONRequestBody defines body for CreateApp for application/json ContentType.
+type CreateAppJSONRequestBody = CreateAppInput
+
+// UpdateAppVisibilityJSONRequestBody defines body for UpdateAppVisibility for application/json ContentType.
+type UpdateAppVisibilityJSONRequestBody = AppVisibility
+
+// DeclareAppBundleJSONRequestBody defines body for DeclareAppBundle for application/json ContentType.
+type DeclareAppBundleJSONRequestBody = DeclareUiBundleInput
 
 // RequestEditorFn  is the function signature for the RequestEditor callback function
 type RequestEditorFn func(ctx context.Context, req *http.Request) error
@@ -129,23 +152,39 @@ func WithRequestEditorFn(fn RequestEditorFn) ClientOption {
 
 // The interface specification for the client above.
 type ClientInterface interface {
-	// GetPublicUis request
-	GetPublicUis(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// ExploreApps request
+	ExploreApps(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// GetPublicUi request
-	GetPublicUi(ctx context.Context, ownerId string, slug string, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// CreateAppWithBody request with any body
+	CreateAppWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// DeclarePublicUiBundleWithBody request with any body
-	DeclarePublicUiBundleWithBody(ctx context.Context, slug string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+	CreateApp(ctx context.Context, body CreateAppJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	DeclarePublicUiBundle(ctx context.Context, slug string, body DeclarePublicUiBundleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// RetireDeploymentApps request
+	RetireDeploymentApps(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// PublishPublicUiBundle request
-	PublishPublicUiBundle(ctx context.Context, slug string, bundleVersion string, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// ListMyApps request
+	ListMyApps(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetApp request
+	GetApp(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateAppVisibilityWithBody request with any body
+	UpdateAppVisibilityWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	UpdateAppVisibility(ctx context.Context, id string, body UpdateAppVisibilityJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeclareAppBundleWithBody request with any body
+	DeclareAppBundleWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	DeclareAppBundle(ctx context.Context, id string, body DeclareAppBundleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PublishAppBundle request
+	PublishAppBundle(ctx context.Context, id string, bundleVersion string, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
-func (c *Client) GetPublicUis(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetPublicUisRequest(c.Server)
+func (c *Client) ExploreApps(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewExploreAppsRequest(c.Server)
 	if err != nil {
 		return nil, err
 	}
@@ -156,8 +195,8 @@ func (c *Client) GetPublicUis(ctx context.Context, reqEditors ...RequestEditorFn
 	return c.Client.Do(req)
 }
 
-func (c *Client) GetPublicUi(ctx context.Context, ownerId string, slug string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetPublicUiRequest(c.Server, ownerId, slug)
+func (c *Client) CreateAppWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateAppRequestWithBody(c.Server, contentType, body)
 	if err != nil {
 		return nil, err
 	}
@@ -168,8 +207,8 @@ func (c *Client) GetPublicUi(ctx context.Context, ownerId string, slug string, r
 	return c.Client.Do(req)
 }
 
-func (c *Client) DeclarePublicUiBundleWithBody(ctx context.Context, slug string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewDeclarePublicUiBundleRequestWithBody(c.Server, slug, contentType, body)
+func (c *Client) CreateApp(ctx context.Context, body CreateAppJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateAppRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -180,8 +219,8 @@ func (c *Client) DeclarePublicUiBundleWithBody(ctx context.Context, slug string,
 	return c.Client.Do(req)
 }
 
-func (c *Client) DeclarePublicUiBundle(ctx context.Context, slug string, body DeclarePublicUiBundleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewDeclarePublicUiBundleRequest(c.Server, slug, body)
+func (c *Client) RetireDeploymentApps(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRetireDeploymentAppsRequest(c.Server, id)
 	if err != nil {
 		return nil, err
 	}
@@ -192,8 +231,8 @@ func (c *Client) DeclarePublicUiBundle(ctx context.Context, slug string, body De
 	return c.Client.Do(req)
 }
 
-func (c *Client) PublishPublicUiBundle(ctx context.Context, slug string, bundleVersion string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewPublishPublicUiBundleRequest(c.Server, slug, bundleVersion)
+func (c *Client) ListMyApps(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListMyAppsRequest(c.Server)
 	if err != nil {
 		return nil, err
 	}
@@ -204,8 +243,80 @@ func (c *Client) PublishPublicUiBundle(ctx context.Context, slug string, bundleV
 	return c.Client.Do(req)
 }
 
-// NewGetPublicUisRequest generates requests for GetPublicUis
-func NewGetPublicUisRequest(server string) (*http.Request, error) {
+func (c *Client) GetApp(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetAppRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateAppVisibilityWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateAppVisibilityRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateAppVisibility(ctx context.Context, id string, body UpdateAppVisibilityJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateAppVisibilityRequest(c.Server, id, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeclareAppBundleWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeclareAppBundleRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeclareAppBundle(ctx context.Context, id string, body DeclareAppBundleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeclareAppBundleRequest(c.Server, id, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PublishAppBundle(ctx context.Context, id string, bundleVersion string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPublishAppBundleRequest(c.Server, id, bundleVersion)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// NewExploreAppsRequest generates requests for ExploreApps
+func NewExploreAppsRequest(server string) (*http.Request, error) {
 	var err error
 
 	serverURL, err := url.Parse(server)
@@ -213,7 +324,7 @@ func NewGetPublicUisRequest(server string) (*http.Request, error) {
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/v1/public-uis")
+	operationPath := fmt.Sprintf("/v1/apps")
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -231,75 +342,27 @@ func NewGetPublicUisRequest(server string) (*http.Request, error) {
 	return req, nil
 }
 
-// NewGetPublicUiRequest generates requests for GetPublicUi
-func NewGetPublicUiRequest(server string, ownerId string, slug string) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "ownerId", runtime.ParamLocationPath, ownerId)
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "slug", runtime.ParamLocationPath, slug)
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/v1/public-uis/%s/%s", pathParam0, pathParam1)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("GET", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewDeclarePublicUiBundleRequest calls the generic DeclarePublicUiBundle builder with application/json body
-func NewDeclarePublicUiBundleRequest(server string, slug string, body DeclarePublicUiBundleJSONRequestBody) (*http.Request, error) {
+// NewCreateAppRequest calls the generic CreateApp builder with application/json body
+func NewCreateAppRequest(server string, body CreateAppJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
 	buf, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
 	}
 	bodyReader = bytes.NewReader(buf)
-	return NewDeclarePublicUiBundleRequestWithBody(server, slug, "application/json", bodyReader)
+	return NewCreateAppRequestWithBody(server, "application/json", bodyReader)
 }
 
-// NewDeclarePublicUiBundleRequestWithBody generates requests for DeclarePublicUiBundle with any type of body
-func NewDeclarePublicUiBundleRequestWithBody(server string, slug string, contentType string, body io.Reader) (*http.Request, error) {
+// NewCreateAppRequestWithBody generates requests for CreateApp with any type of body
+func NewCreateAppRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
 	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "slug", runtime.ParamLocationPath, slug)
-	if err != nil {
-		return nil, err
-	}
 
 	serverURL, err := url.Parse(server)
 	if err != nil {
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/v1/public-uis/%s/bundles", pathParam0)
+	operationPath := fmt.Sprintf("/v1/apps")
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -319,13 +382,202 @@ func NewDeclarePublicUiBundleRequestWithBody(server string, slug string, content
 	return req, nil
 }
 
-// NewPublishPublicUiBundleRequest generates requests for PublishPublicUiBundle
-func NewPublishPublicUiBundleRequest(server string, slug string, bundleVersion string) (*http.Request, error) {
+// NewRetireDeploymentAppsRequest generates requests for RetireDeploymentApps
+func NewRetireDeploymentAppsRequest(server string, id string) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "slug", runtime.ParamLocationPath, slug)
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "id", runtime.ParamLocationPath, id)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/apps/deployments/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListMyAppsRequest generates requests for ListMyApps
+func NewListMyAppsRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/apps/mine")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetAppRequest generates requests for GetApp
+func NewGetAppRequest(server string, id string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "id", runtime.ParamLocationPath, id)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/apps/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUpdateAppVisibilityRequest calls the generic UpdateAppVisibility builder with application/json body
+func NewUpdateAppVisibilityRequest(server string, id string, body UpdateAppVisibilityJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateAppVisibilityRequestWithBody(server, id, "application/json", bodyReader)
+}
+
+// NewUpdateAppVisibilityRequestWithBody generates requests for UpdateAppVisibility with any type of body
+func NewUpdateAppVisibilityRequestWithBody(server string, id string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "id", runtime.ParamLocationPath, id)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/apps/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PATCH", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeclareAppBundleRequest calls the generic DeclareAppBundle builder with application/json body
+func NewDeclareAppBundleRequest(server string, id string, body DeclareAppBundleJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewDeclareAppBundleRequestWithBody(server, id, "application/json", bodyReader)
+}
+
+// NewDeclareAppBundleRequestWithBody generates requests for DeclareAppBundle with any type of body
+func NewDeclareAppBundleRequestWithBody(server string, id string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "id", runtime.ParamLocationPath, id)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/apps/%s/bundles", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewPublishAppBundleRequest generates requests for PublishAppBundle
+func NewPublishAppBundleRequest(server string, id string, bundleVersion string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "id", runtime.ParamLocationPath, id)
 	if err != nil {
 		return nil, err
 	}
@@ -342,7 +594,7 @@ func NewPublishPublicUiBundleRequest(server string, slug string, bundleVersion s
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/v1/public-uis/%s/bundles/%s/publish", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/v1/apps/%s/bundles/%s/publish", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -403,29 +655,45 @@ func WithBaseURL(baseURL string) ClientOption {
 
 // ClientWithResponsesInterface is the interface specification for the client with responses above.
 type ClientWithResponsesInterface interface {
-	// GetPublicUisWithResponse request
-	GetPublicUisWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetPublicUisResponse, error)
+	// ExploreAppsWithResponse request
+	ExploreAppsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ExploreAppsResponse, error)
 
-	// GetPublicUiWithResponse request
-	GetPublicUiWithResponse(ctx context.Context, ownerId string, slug string, reqEditors ...RequestEditorFn) (*GetPublicUiResponse, error)
+	// CreateAppWithBodyWithResponse request with any body
+	CreateAppWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateAppResponse, error)
 
-	// DeclarePublicUiBundleWithBodyWithResponse request with any body
-	DeclarePublicUiBundleWithBodyWithResponse(ctx context.Context, slug string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DeclarePublicUiBundleResponse, error)
+	CreateAppWithResponse(ctx context.Context, body CreateAppJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateAppResponse, error)
 
-	DeclarePublicUiBundleWithResponse(ctx context.Context, slug string, body DeclarePublicUiBundleJSONRequestBody, reqEditors ...RequestEditorFn) (*DeclarePublicUiBundleResponse, error)
+	// RetireDeploymentAppsWithResponse request
+	RetireDeploymentAppsWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*RetireDeploymentAppsResponse, error)
 
-	// PublishPublicUiBundleWithResponse request
-	PublishPublicUiBundleWithResponse(ctx context.Context, slug string, bundleVersion string, reqEditors ...RequestEditorFn) (*PublishPublicUiBundleResponse, error)
+	// ListMyAppsWithResponse request
+	ListMyAppsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListMyAppsResponse, error)
+
+	// GetAppWithResponse request
+	GetAppWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*GetAppResponse, error)
+
+	// UpdateAppVisibilityWithBodyWithResponse request with any body
+	UpdateAppVisibilityWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateAppVisibilityResponse, error)
+
+	UpdateAppVisibilityWithResponse(ctx context.Context, id string, body UpdateAppVisibilityJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateAppVisibilityResponse, error)
+
+	// DeclareAppBundleWithBodyWithResponse request with any body
+	DeclareAppBundleWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DeclareAppBundleResponse, error)
+
+	DeclareAppBundleWithResponse(ctx context.Context, id string, body DeclareAppBundleJSONRequestBody, reqEditors ...RequestEditorFn) (*DeclareAppBundleResponse, error)
+
+	// PublishAppBundleWithResponse request
+	PublishAppBundleWithResponse(ctx context.Context, id string, bundleVersion string, reqEditors ...RequestEditorFn) (*PublishAppBundleResponse, error)
 }
 
-type GetPublicUisResponse struct {
+type ExploreAppsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
-	JSON200      *[]PublicUiListing
+	JSON200      *[]AppView
 }
 
 // Status returns HTTPResponse.Status
-func (r GetPublicUisResponse) Status() string {
+func (r ExploreAppsResponse) Status() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Status
 	}
@@ -433,21 +701,21 @@ func (r GetPublicUisResponse) Status() string {
 }
 
 // StatusCode returns HTTPResponse.StatusCode
-func (r GetPublicUisResponse) StatusCode() int {
+func (r ExploreAppsResponse) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
 	return 0
 }
 
-type GetPublicUiResponse struct {
+type CreateAppResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
-	JSON200      *PublicUiListing
+	JSON201      *AppView
 }
 
 // Status returns HTTPResponse.Status
-func (r GetPublicUiResponse) Status() string {
+func (r CreateAppResponse) Status() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Status
 	}
@@ -455,21 +723,108 @@ func (r GetPublicUiResponse) Status() string {
 }
 
 // StatusCode returns HTTPResponse.StatusCode
-func (r GetPublicUiResponse) StatusCode() int {
+func (r CreateAppResponse) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
 	return 0
 }
 
-type DeclarePublicUiBundleResponse struct {
+type RetireDeploymentAppsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+}
+
+// Status returns HTTPResponse.Status
+func (r RetireDeploymentAppsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RetireDeploymentAppsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ListMyAppsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *[]AppView
+}
+
+// Status returns HTTPResponse.Status
+func (r ListMyAppsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListMyAppsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetAppResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *AppView
+}
+
+// Status returns HTTPResponse.Status
+func (r GetAppResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetAppResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type UpdateAppVisibilityResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *AppView
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateAppVisibilityResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateAppVisibilityResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type DeclareAppBundleResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON201      *DeclaredUiBundle
 }
 
 // Status returns HTTPResponse.Status
-func (r DeclarePublicUiBundleResponse) Status() string {
+func (r DeclareAppBundleResponse) Status() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Status
 	}
@@ -477,21 +832,21 @@ func (r DeclarePublicUiBundleResponse) Status() string {
 }
 
 // StatusCode returns HTTPResponse.StatusCode
-func (r DeclarePublicUiBundleResponse) StatusCode() int {
+func (r DeclareAppBundleResponse) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
 	return 0
 }
 
-type PublishPublicUiBundleResponse struct {
+type PublishAppBundleResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
-	JSON200      *PublicUiListing
+	JSON200      *AppView
 }
 
 // Status returns HTTPResponse.Status
-func (r PublishPublicUiBundleResponse) Status() string {
+func (r PublishAppBundleResponse) Status() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Status
 	}
@@ -499,73 +854,125 @@ func (r PublishPublicUiBundleResponse) Status() string {
 }
 
 // StatusCode returns HTTPResponse.StatusCode
-func (r PublishPublicUiBundleResponse) StatusCode() int {
+func (r PublishAppBundleResponse) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
 	return 0
 }
 
-// GetPublicUisWithResponse request returning *GetPublicUisResponse
-func (c *ClientWithResponses) GetPublicUisWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetPublicUisResponse, error) {
-	rsp, err := c.GetPublicUis(ctx, reqEditors...)
+// ExploreAppsWithResponse request returning *ExploreAppsResponse
+func (c *ClientWithResponses) ExploreAppsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ExploreAppsResponse, error) {
+	rsp, err := c.ExploreApps(ctx, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
-	return ParseGetPublicUisResponse(rsp)
+	return ParseExploreAppsResponse(rsp)
 }
 
-// GetPublicUiWithResponse request returning *GetPublicUiResponse
-func (c *ClientWithResponses) GetPublicUiWithResponse(ctx context.Context, ownerId string, slug string, reqEditors ...RequestEditorFn) (*GetPublicUiResponse, error) {
-	rsp, err := c.GetPublicUi(ctx, ownerId, slug, reqEditors...)
+// CreateAppWithBodyWithResponse request with arbitrary body returning *CreateAppResponse
+func (c *ClientWithResponses) CreateAppWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateAppResponse, error) {
+	rsp, err := c.CreateAppWithBody(ctx, contentType, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
-	return ParseGetPublicUiResponse(rsp)
+	return ParseCreateAppResponse(rsp)
 }
 
-// DeclarePublicUiBundleWithBodyWithResponse request with arbitrary body returning *DeclarePublicUiBundleResponse
-func (c *ClientWithResponses) DeclarePublicUiBundleWithBodyWithResponse(ctx context.Context, slug string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DeclarePublicUiBundleResponse, error) {
-	rsp, err := c.DeclarePublicUiBundleWithBody(ctx, slug, contentType, body, reqEditors...)
+func (c *ClientWithResponses) CreateAppWithResponse(ctx context.Context, body CreateAppJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateAppResponse, error) {
+	rsp, err := c.CreateApp(ctx, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
-	return ParseDeclarePublicUiBundleResponse(rsp)
+	return ParseCreateAppResponse(rsp)
 }
 
-func (c *ClientWithResponses) DeclarePublicUiBundleWithResponse(ctx context.Context, slug string, body DeclarePublicUiBundleJSONRequestBody, reqEditors ...RequestEditorFn) (*DeclarePublicUiBundleResponse, error) {
-	rsp, err := c.DeclarePublicUiBundle(ctx, slug, body, reqEditors...)
+// RetireDeploymentAppsWithResponse request returning *RetireDeploymentAppsResponse
+func (c *ClientWithResponses) RetireDeploymentAppsWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*RetireDeploymentAppsResponse, error) {
+	rsp, err := c.RetireDeploymentApps(ctx, id, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
-	return ParseDeclarePublicUiBundleResponse(rsp)
+	return ParseRetireDeploymentAppsResponse(rsp)
 }
 
-// PublishPublicUiBundleWithResponse request returning *PublishPublicUiBundleResponse
-func (c *ClientWithResponses) PublishPublicUiBundleWithResponse(ctx context.Context, slug string, bundleVersion string, reqEditors ...RequestEditorFn) (*PublishPublicUiBundleResponse, error) {
-	rsp, err := c.PublishPublicUiBundle(ctx, slug, bundleVersion, reqEditors...)
+// ListMyAppsWithResponse request returning *ListMyAppsResponse
+func (c *ClientWithResponses) ListMyAppsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListMyAppsResponse, error) {
+	rsp, err := c.ListMyApps(ctx, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
-	return ParsePublishPublicUiBundleResponse(rsp)
+	return ParseListMyAppsResponse(rsp)
 }
 
-// ParseGetPublicUisResponse parses an HTTP response from a GetPublicUisWithResponse call
-func ParseGetPublicUisResponse(rsp *http.Response) (*GetPublicUisResponse, error) {
+// GetAppWithResponse request returning *GetAppResponse
+func (c *ClientWithResponses) GetAppWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*GetAppResponse, error) {
+	rsp, err := c.GetApp(ctx, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetAppResponse(rsp)
+}
+
+// UpdateAppVisibilityWithBodyWithResponse request with arbitrary body returning *UpdateAppVisibilityResponse
+func (c *ClientWithResponses) UpdateAppVisibilityWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateAppVisibilityResponse, error) {
+	rsp, err := c.UpdateAppVisibilityWithBody(ctx, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateAppVisibilityResponse(rsp)
+}
+
+func (c *ClientWithResponses) UpdateAppVisibilityWithResponse(ctx context.Context, id string, body UpdateAppVisibilityJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateAppVisibilityResponse, error) {
+	rsp, err := c.UpdateAppVisibility(ctx, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateAppVisibilityResponse(rsp)
+}
+
+// DeclareAppBundleWithBodyWithResponse request with arbitrary body returning *DeclareAppBundleResponse
+func (c *ClientWithResponses) DeclareAppBundleWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DeclareAppBundleResponse, error) {
+	rsp, err := c.DeclareAppBundleWithBody(ctx, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeclareAppBundleResponse(rsp)
+}
+
+func (c *ClientWithResponses) DeclareAppBundleWithResponse(ctx context.Context, id string, body DeclareAppBundleJSONRequestBody, reqEditors ...RequestEditorFn) (*DeclareAppBundleResponse, error) {
+	rsp, err := c.DeclareAppBundle(ctx, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeclareAppBundleResponse(rsp)
+}
+
+// PublishAppBundleWithResponse request returning *PublishAppBundleResponse
+func (c *ClientWithResponses) PublishAppBundleWithResponse(ctx context.Context, id string, bundleVersion string, reqEditors ...RequestEditorFn) (*PublishAppBundleResponse, error) {
+	rsp, err := c.PublishAppBundle(ctx, id, bundleVersion, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePublishAppBundleResponse(rsp)
+}
+
+// ParseExploreAppsResponse parses an HTTP response from a ExploreAppsWithResponse call
+func ParseExploreAppsResponse(rsp *http.Response) (*ExploreAppsResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
 	defer func() { _ = rsp.Body.Close() }()
 	if err != nil {
 		return nil, err
 	}
 
-	response := &GetPublicUisResponse{
+	response := &ExploreAppsResponse{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest []PublicUiListing
+		var dest []AppView
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -576,22 +983,64 @@ func ParseGetPublicUisResponse(rsp *http.Response) (*GetPublicUisResponse, error
 	return response, nil
 }
 
-// ParseGetPublicUiResponse parses an HTTP response from a GetPublicUiWithResponse call
-func ParseGetPublicUiResponse(rsp *http.Response) (*GetPublicUiResponse, error) {
+// ParseCreateAppResponse parses an HTTP response from a CreateAppWithResponse call
+func ParseCreateAppResponse(rsp *http.Response) (*CreateAppResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
 	defer func() { _ = rsp.Body.Close() }()
 	if err != nil {
 		return nil, err
 	}
 
-	response := &GetPublicUiResponse{
+	response := &CreateAppResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest AppView
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRetireDeploymentAppsResponse parses an HTTP response from a RetireDeploymentAppsWithResponse call
+func ParseRetireDeploymentAppsResponse(rsp *http.Response) (*RetireDeploymentAppsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RetireDeploymentAppsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	return response, nil
+}
+
+// ParseListMyAppsResponse parses an HTTP response from a ListMyAppsWithResponse call
+func ParseListMyAppsResponse(rsp *http.Response) (*ListMyAppsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListMyAppsResponse{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest PublicUiListing
+		var dest []AppView
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -602,15 +1051,67 @@ func ParseGetPublicUiResponse(rsp *http.Response) (*GetPublicUiResponse, error) 
 	return response, nil
 }
 
-// ParseDeclarePublicUiBundleResponse parses an HTTP response from a DeclarePublicUiBundleWithResponse call
-func ParseDeclarePublicUiBundleResponse(rsp *http.Response) (*DeclarePublicUiBundleResponse, error) {
+// ParseGetAppResponse parses an HTTP response from a GetAppWithResponse call
+func ParseGetAppResponse(rsp *http.Response) (*GetAppResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
 	defer func() { _ = rsp.Body.Close() }()
 	if err != nil {
 		return nil, err
 	}
 
-	response := &DeclarePublicUiBundleResponse{
+	response := &GetAppResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AppView
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateAppVisibilityResponse parses an HTTP response from a UpdateAppVisibilityWithResponse call
+func ParseUpdateAppVisibilityResponse(rsp *http.Response) (*UpdateAppVisibilityResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateAppVisibilityResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AppView
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeclareAppBundleResponse parses an HTTP response from a DeclareAppBundleWithResponse call
+func ParseDeclareAppBundleResponse(rsp *http.Response) (*DeclareAppBundleResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeclareAppBundleResponse{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}
@@ -628,22 +1129,22 @@ func ParseDeclarePublicUiBundleResponse(rsp *http.Response) (*DeclarePublicUiBun
 	return response, nil
 }
 
-// ParsePublishPublicUiBundleResponse parses an HTTP response from a PublishPublicUiBundleWithResponse call
-func ParsePublishPublicUiBundleResponse(rsp *http.Response) (*PublishPublicUiBundleResponse, error) {
+// ParsePublishAppBundleResponse parses an HTTP response from a PublishAppBundleWithResponse call
+func ParsePublishAppBundleResponse(rsp *http.Response) (*PublishAppBundleResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
 	defer func() { _ = rsp.Body.Close() }()
 	if err != nil {
 		return nil, err
 	}
 
-	response := &PublishPublicUiBundleResponse{
+	response := &PublishAppBundleResponse{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest PublicUiListing
+		var dest AppView
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

@@ -90,9 +90,20 @@ func registerOperatorCommands(root *cobra.Command) {
 	console.AddCommand(get("list", "List deployment consoles", (*operatorapi.Client).GetConsoles), logs)
 	root.AddCommand(console)
 
-	deploymentUI := &cobra.Command{Use: "deployment-ui", Short: "Inspect UI packages associated with a deployment"}
-	deploymentUI.AddCommand(get("list", "List a deployment's published UI packages", (*operatorapi.Client).GetUIPackages))
+	var build bool
+	deploymentUI := &cobra.Command{Use: "deployment-ui", Short: "Publish a deployment's UI from its cluster"}
+	publish := &cobra.Command{Use: "publish <deployment-id> <app-id>", Short: "Run the CLI publisher in the deployment", Args: cobra.ExactArgs(2), RunE: func(cmd *cobra.Command, args []string) error {
+		client, err := newOperatorClient(address, args[0])
+		if err != nil {
+			return err
+		}
+		response, err := client.PublishDeploymentApp(cmd.Context(), args[0], args[1], operatorapi.PublishDeploymentAppJSONRequestBody{WithBuild: &build})
+		return writeAPIJSON(cmd.OutOrStdout(), response, err)
+	}}
+	publish.Flags().BoolVar(&build, "build", false, "Run the Scroll UI build command first")
+	deploymentUI.AddCommand(publish)
 	root.AddCommand(deploymentUI)
+
 }
 
 func newOperatorClient(address, deployment string) (*operatorapi.Client, error) {
@@ -167,14 +178,6 @@ func streamConsole(ctx context.Context, out io.Writer, client *operatorapi.Clien
 			return err
 		}
 	}
-}
-
-func druidBearerToken() (string, error) {
-	token := strings.TrimSpace(os.Getenv("DRUID_API_TOKEN"))
-	if token == "" {
-		return "", errors.New("set DRUID_API_TOKEN to a Druid bearer token")
-	}
-	return token, nil
 }
 
 func bearerAuthorization(token string) func(context.Context, *http.Request) error {

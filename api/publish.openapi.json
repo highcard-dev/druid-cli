@@ -1,9 +1,9 @@
 {
   "openapi": "3.0.0",
   "paths": {
-    "/v1/public-uis": {
+    "/v1/apps": {
       "get": {
-        "operationId": "getPublicUis",
+        "operationId": "exploreApps",
         "parameters": [],
         "responses": {
           "200": {
@@ -13,7 +13,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/PublicUiListing"
+                    "$ref": "#/components/schemas/AppView"
                   }
                 }
               }
@@ -24,22 +24,79 @@
         "tags": [
           "core"
         ]
+      },
+      "post": {
+        "operationId": "createApp",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAppInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppView"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": [
+          "core"
+        ]
       }
     },
-    "/v1/public-uis/{ownerId}/{slug}": {
+    "/v1/apps/mine": {
       "get": {
-        "operationId": "getPublicUi",
+        "operationId": "listMyApps",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AppView"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/apps/{id}": {
+      "get": {
+        "operationId": "getApp",
         "parameters": [
           {
-            "name": "ownerId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "slug",
+            "name": "id",
             "required": true,
             "in": "path",
             "schema": {
@@ -53,7 +110,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PublicUiListing"
+                  "$ref": "#/components/schemas/AppView"
                 }
               }
             }
@@ -63,14 +120,87 @@
         "tags": [
           "core"
         ]
-      }
-    },
-    "/v1/public-uis/{slug}/bundles": {
-      "post": {
-        "operationId": "declarePublicUiBundle",
+      },
+      "patch": {
+        "operationId": "updateAppVisibility",
         "parameters": [
           {
-            "name": "slug",
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppVisibility"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppView"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/apps/deployments/{id}": {
+      "delete": {
+        "operationId": "retireDeploymentApps",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/apps/{id}/bundles": {
+      "post": {
+        "operationId": "declareAppBundle",
+        "parameters": [
+          {
+            "name": "id",
             "required": true,
             "in": "path",
             "schema": {
@@ -111,12 +241,12 @@
         ]
       }
     },
-    "/v1/public-uis/{slug}/bundles/{bundleVersion}/publish": {
+    "/v1/apps/{id}/bundles/{bundleVersion}/publish": {
       "put": {
-        "operationId": "publishPublicUiBundle",
+        "operationId": "publishAppBundle",
         "parameters": [
           {
-            "name": "bundleVersion",
+            "name": "id",
             "required": true,
             "in": "path",
             "schema": {
@@ -124,7 +254,7 @@
             }
           },
           {
-            "name": "slug",
+            "name": "bundleVersion",
             "required": true,
             "in": "path",
             "schema": {
@@ -138,13 +268,10 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PublicUiListing"
+                  "$ref": "#/components/schemas/AppView"
                 }
               }
             }
-          },
-          "409": {
-            "description": "A declared object is missing or changed during publication"
           }
         },
         "security": [
@@ -181,19 +308,36 @@
       }
     },
     "schemas": {
-      "PublicUiListing": {
+      "AppView": {
         "type": "object",
         "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
           "ownerId": {
             "type": "string",
             "format": "uuid"
           },
-          "slug": {
+          "name": {
             "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "public": {
+            "type": "boolean"
+          },
+          "forcePrivate": {
+            "type": "boolean"
+          },
+          "deploymentId": {
+            "type": "string",
+            "nullable": true
           },
           "bundleVersion": {
             "type": "string",
-            "format": "uuid"
+            "nullable": true
           },
           "scrollDigest": {
             "type": "string"
@@ -202,17 +346,47 @@
             "type": "string"
           },
           "bundleBaseUrl": {
-            "type": "string",
-            "description": "Directory URL with a trailing slash for resolving relative asset paths"
+            "type": "string"
           }
         },
         "required": [
+          "id",
           "ownerId",
-          "slug",
-          "bundleVersion",
-          "scrollDigest",
-          "wasmUrl",
-          "bundleBaseUrl"
+          "name",
+          "description",
+          "public",
+          "forcePrivate",
+          "deploymentId",
+          "bundleVersion"
+        ]
+      },
+      "CreateAppInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "public": {
+            "type": "boolean"
+          },
+          "deploymentId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "AppVisibility": {
+        "type": "object",
+        "properties": {
+          "public": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "public"
         ]
       },
       "DeclareUiBundleInput": {

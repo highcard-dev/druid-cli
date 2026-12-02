@@ -32,6 +32,14 @@ type DeploymentID = string
 // Object defines model for Object.
 type Object map[string]interface{}
 
+// PublishDeploymentAppJSONBody defines parameters for PublishDeploymentApp.
+type PublishDeploymentAppJSONBody struct {
+	WithBuild *bool `json:"with_build,omitempty"`
+}
+
+// PublishDeploymentAppJSONRequestBody defines body for PublishDeploymentApp for application/json ContentType.
+type PublishDeploymentAppJSONRequestBody PublishDeploymentAppJSONBody
+
 // RunCommandJSONRequestBody defines body for RunCommand for application/json ContentType.
 type RunCommandJSONRequestBody = RunCommandInput
 
@@ -108,6 +116,11 @@ func WithRequestEditorFn(fn RequestEditorFn) ClientOption {
 
 // The interface specification for the client above.
 type ClientInterface interface {
+	// PublishDeploymentAppWithBody request with any body
+	PublishDeploymentAppWithBody(ctx context.Context, id DeploymentID, appId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	PublishDeploymentApp(ctx context.Context, id DeploymentID, appId string, body PublishDeploymentAppJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// RunCommandWithBody request with any body
 	RunCommandWithBody(ctx context.Context, id DeploymentID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -133,9 +146,30 @@ type ClientInterface interface {
 
 	// GetConsoleToken request
 	GetConsoleToken(ctx context.Context, id DeploymentID, reqEditors ...RequestEditorFn) (*http.Response, error)
+}
 
-	// GetUIPackages request
-	GetUIPackages(ctx context.Context, id DeploymentID, reqEditors ...RequestEditorFn) (*http.Response, error)
+func (c *Client) PublishDeploymentAppWithBody(ctx context.Context, id DeploymentID, appId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPublishDeploymentAppRequestWithBody(c.Server, id, appId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PublishDeploymentApp(ctx context.Context, id DeploymentID, appId string, body PublishDeploymentAppJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPublishDeploymentAppRequest(c.Server, id, appId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
 }
 
 func (c *Client) RunCommandWithBody(ctx context.Context, id DeploymentID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -246,16 +280,58 @@ func (c *Client) GetConsoleToken(ctx context.Context, id DeploymentID, reqEditor
 	return c.Client.Do(req)
 }
 
-func (c *Client) GetUIPackages(ctx context.Context, id DeploymentID, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetUIPackagesRequest(c.Server, id)
+// NewPublishDeploymentAppRequest calls the generic PublishDeploymentApp builder with application/json body
+func NewPublishDeploymentAppRequest(server string, id DeploymentID, appId string, body PublishDeploymentAppJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
 	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+	bodyReader = bytes.NewReader(buf)
+	return NewPublishDeploymentAppRequestWithBody(server, id, appId, "application/json", bodyReader)
+}
+
+// NewPublishDeploymentAppRequestWithBody generates requests for PublishDeploymentApp with any type of body
+func NewPublishDeploymentAppRequestWithBody(server string, id DeploymentID, appId string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "id", runtime.ParamLocationPath, id)
+	if err != nil {
 		return nil, err
 	}
-	return c.Client.Do(req)
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "appId", runtime.ParamLocationPath, appId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/%s/api/v1/apps/%s/publish", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
 }
 
 // NewRunCommandRequest calls the generic RunCommand builder with application/json body
@@ -543,40 +619,6 @@ func NewGetConsoleTokenRequest(server string, id DeploymentID) (*http.Request, e
 	return req, nil
 }
 
-// NewGetUIPackagesRequest generates requests for GetUIPackages
-func NewGetUIPackagesRequest(server string, id DeploymentID) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "id", runtime.ParamLocationPath, id)
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/%s/api/v1/ui/packages", pathParam0)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("GET", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
 func (c *Client) applyEditors(ctx context.Context, req *http.Request, additionalEditors []RequestEditorFn) error {
 	for _, r := range c.RequestEditors {
 		if err := r(ctx, req); err != nil {
@@ -620,6 +662,11 @@ func WithBaseURL(baseURL string) ClientOption {
 
 // ClientWithResponsesInterface is the interface specification for the client with responses above.
 type ClientWithResponsesInterface interface {
+	// PublishDeploymentAppWithBodyWithResponse request with any body
+	PublishDeploymentAppWithBodyWithResponse(ctx context.Context, id DeploymentID, appId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PublishDeploymentAppResponse, error)
+
+	PublishDeploymentAppWithResponse(ctx context.Context, id DeploymentID, appId string, body PublishDeploymentAppJSONRequestBody, reqEditors ...RequestEditorFn) (*PublishDeploymentAppResponse, error)
+
 	// RunCommandWithBodyWithResponse request with any body
 	RunCommandWithBodyWithResponse(ctx context.Context, id DeploymentID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RunCommandResponse, error)
 
@@ -645,9 +692,28 @@ type ClientWithResponsesInterface interface {
 
 	// GetConsoleTokenWithResponse request
 	GetConsoleTokenWithResponse(ctx context.Context, id DeploymentID, reqEditors ...RequestEditorFn) (*GetConsoleTokenResponse, error)
+}
 
-	// GetUIPackagesWithResponse request
-	GetUIPackagesWithResponse(ctx context.Context, id DeploymentID, reqEditors ...RequestEditorFn) (*GetUIPackagesResponse, error)
+type PublishDeploymentAppResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *Object
+}
+
+// Status returns HTTPResponse.Status
+func (r PublishDeploymentAppResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PublishDeploymentAppResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
 }
 
 type RunCommandResponse struct {
@@ -827,26 +893,21 @@ func (r GetConsoleTokenResponse) StatusCode() int {
 	return 0
 }
 
-type GetUIPackagesResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *Object
+// PublishDeploymentAppWithBodyWithResponse request with arbitrary body returning *PublishDeploymentAppResponse
+func (c *ClientWithResponses) PublishDeploymentAppWithBodyWithResponse(ctx context.Context, id DeploymentID, appId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PublishDeploymentAppResponse, error) {
+	rsp, err := c.PublishDeploymentAppWithBody(ctx, id, appId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePublishDeploymentAppResponse(rsp)
 }
 
-// Status returns HTTPResponse.Status
-func (r GetUIPackagesResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
+func (c *ClientWithResponses) PublishDeploymentAppWithResponse(ctx context.Context, id DeploymentID, appId string, body PublishDeploymentAppJSONRequestBody, reqEditors ...RequestEditorFn) (*PublishDeploymentAppResponse, error) {
+	rsp, err := c.PublishDeploymentApp(ctx, id, appId, body, reqEditors...)
+	if err != nil {
+		return nil, err
 	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r GetUIPackagesResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
+	return ParsePublishDeploymentAppResponse(rsp)
 }
 
 // RunCommandWithBodyWithResponse request with arbitrary body returning *RunCommandResponse
@@ -929,13 +990,30 @@ func (c *ClientWithResponses) GetConsoleTokenWithResponse(ctx context.Context, i
 	return ParseGetConsoleTokenResponse(rsp)
 }
 
-// GetUIPackagesWithResponse request returning *GetUIPackagesResponse
-func (c *ClientWithResponses) GetUIPackagesWithResponse(ctx context.Context, id DeploymentID, reqEditors ...RequestEditorFn) (*GetUIPackagesResponse, error) {
-	rsp, err := c.GetUIPackages(ctx, id, reqEditors...)
+// ParsePublishDeploymentAppResponse parses an HTTP response from a PublishDeploymentAppWithResponse call
+func ParsePublishDeploymentAppResponse(rsp *http.Response) (*PublishDeploymentAppResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
 	if err != nil {
 		return nil, err
 	}
-	return ParseGetUIPackagesResponse(rsp)
+
+	response := &PublishDeploymentAppResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Object
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
 }
 
 // ParseRunCommandResponse parses an HTTP response from a RunCommandWithResponse call
@@ -1128,32 +1206,6 @@ func ParseGetConsoleTokenResponse(rsp *http.Response) (*GetConsoleTokenResponse,
 		var dest struct {
 			Token string `json:"token"`
 		}
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseGetUIPackagesResponse parses an HTTP response from a GetUIPackagesWithResponse call
-func ParseGetUIPackagesResponse(rsp *http.Response) (*GetUIPackagesResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &GetUIPackagesResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest Object
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
