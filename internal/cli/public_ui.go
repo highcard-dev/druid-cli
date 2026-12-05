@@ -16,7 +16,7 @@ func registerPublicUICommands(root *cobra.Command) {
 	app := &cobra.Command{Use: "app", Short: "Create, publish and discover Druid Apps"}
 	baseURL := os.Getenv("DRUID_API_URL")
 	if baseURL == "" {
-		baseURL = "https://api.druid.gg/core"
+		baseURL = platformURL() + "/core"
 	}
 	app.PersistentFlags().StringVar(&address, "api-url", baseURL, "Core API base URL")
 	apiCommand := func(use, description string, argc int, authenticated bool, run func(*publishapi.Client, *cobra.Command, []string) (*http.Response, error)) *cobra.Command {

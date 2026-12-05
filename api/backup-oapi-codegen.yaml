@@ -1,0 +1,5 @@
+package: backupapi
+output: internal/backupapi/generated.go
+generate:
+  client: true
+  models: true
