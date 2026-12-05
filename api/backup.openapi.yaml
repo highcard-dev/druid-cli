@@ -1,0 +1,127 @@
+openapi: 3.0.3
+info:
+  title: Druid Deployment Operator Backup API
+  version: 1.0.0
+  description: Authenticated, durable backup and restore operations.
+servers:
+  - url: /
+security:
+  - gatewaySession: []
+paths:
+  /api/v1/backup:
+    get:
+      operationId: listBackups
+      summary: List the authenticated user's completed deployment backups
+      parameters:
+        - in: query
+          name: deployment_id
+          required: false
+          schema: { type: string }
+      responses:
+        '200':
+          description: Completed immutable backup catalog entries owned by the authenticated user.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BackupCatalogEntry'
+        '401': { description: Authentication required }
+    put:
+      operationId: createBackup
+      summary: Start a durable deployment backup
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBackupRequest'
+      responses:
+        '202':
+          description: Operation accepted and persisted as a DeploymentBackup resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+        '401': { description: Authentication required }
+        '404': { description: Deployment not found }
+        '409': { description: Deployment has no artifact or is not ready }
+  /api/v1/backup/restore:
+    post:
+      operationId: restoreBackup
+      summary: Start a durable deployment restore
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RestoreBackupRequest'
+      responses:
+        '202':
+          description: Operation accepted and persisted as a DeploymentRestore resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+        '401': { description: Authentication required }
+        '404': { description: Backup or deployment not found }
+  /api/v1/backup/{operationId}:
+    get:
+      operationId: getBackupOperation
+      summary: Read the status of a backup or restore operation
+      parameters:
+        - in: path
+          name: operationId
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Current durable operation status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+        '401': { description: Authentication required }
+        '404': { description: Operation not found }
+components:
+  securitySchemes:
+    gatewaySession:
+      type: apiKey
+      in: header
+      name: Cookie
+      description: Authenticated browser session cookie. The API gateway validates the session and injects identity context; clients must not send identity context headers directly.
+  schemas:
+    CreateBackupRequest:
+      type: object
+      required: [deployment_id]
+      properties:
+        deployment_id: { type: string }
+        name: { type: string }
+        target: { type: string, description: Tagged OCI reference in the configured backup registry. Supply either target or name. }
+    RestoreBackupRequest:
+      type: object
+      required: [deployment_id, backup_id]
+      properties:
+        deployment_id: { type: string }
+        backup_id: { type: string, description: Opaque DeploymentBackup resource ID }
+    Operation:
+      type: object
+      required: [id, kind, status]
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [backup, restore] }
+        status: { type: string, enum: [Initializing, Progressing, Done, Failed] }
+        artifact: { type: string }
+        created_at: { type: string, format: date-time }
+    BackupCatalogEntry:
+      type: object
+      required: [backup_id, artifact, digest, deployment_id, created_at]
+      properties:
+        backup_id: { type: string, description: Opaque DeploymentBackup resource ID }
+        artifact: { type: string, description: Immutable digest-pinned artifact reference }
+        digest: { type: string, pattern: '^sha256:[a-f0-9]{64}$' }
+        deployment_id: { type: string }
+        created_at: { type: string, format: date-time }
+        metadata:
+          type: object
+          additionalProperties: { type: string }

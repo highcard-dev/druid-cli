@@ -1,0 +1,103 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+)
+
+func platformURL() string {
+	if base := os.Getenv("DRUID_PLATFORM_URL"); base != "" {
+		return strings.TrimRight(base, "/")
+	}
+	return "https://api.druid.gg"
+}
+
+func newPlatformCommand() *cobra.Command {
+	var address, plan, kind, icon string
+	var idle, purge bool
+	platform := &cobra.Command{Use: "platform", Short: "Manage deployments on the Druid platform"}
+	platform.PersistentFlags().StringVar(&address, "platform-url", platformURL(), "Druid platform gateway URL")
+	summon := &cobra.Command{Use: "summon <artifact>", Short: "Summon a Scroll and print its deployment ID", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		body := map[string]any{"selection": map[string]string{"plan": plan, "type": kind}, "artifact": args[0], "idle": idle, "icon": icon}
+		data, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		res, err := platformRequest(cmd.Context(), address, http.MethodPost, "/core/v1/mana/deployment", bytes.NewReader(data))
+		if err != nil {
+			return err
+		}
+		defer res.Body.Close()
+		var deployment struct {
+			ID string `json:"id"`
+		}
+		if err := json.NewDecoder(io.LimitReader(res.Body, apiResponseLimit)).Decode(&deployment); err != nil {
+			return err
+		}
+		if deployment.ID == "" {
+			return fmt.Errorf("Core returned no deployment ID")
+		}
+		_, err = fmt.Fprintln(cmd.OutOrStdout(), deployment.ID)
+		return err
+	}}
+	summon.Flags().StringVar(&plan, "plan", "", "Platform plan slug")
+	_ = summon.MarkFlagRequired("plan")
+	summon.Flags().StringVar(&kind, "type", "Full", "Deployment type")
+	summon.Flags().StringVar(&icon, "icon", "basic", "Deployment icon")
+	summon.Flags().BoolVar(&idle, "idle", false, "Prepare the Scroll without starting its server")
+	remove := &cobra.Command{Use: "delete <deployment>", Short: "Delete an owned platform deployment", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		id := args[0]
+		if id == "" || id == "." || id == ".." || url.PathEscape(id) != id {
+			return fmt.Errorf("expected a deployment ID")
+		}
+		path := "/engine/api/v1/deployment/" + id
+		if purge {
+			path += "?purge=true"
+		}
+		res, err := platformRequest(cmd.Context(), address, http.MethodDelete, path, nil)
+		if err != nil {
+			return err
+		}
+		return res.Body.Close()
+	}}
+	remove.Flags().BoolVar(&purge, "purge", false, "Delete the deployment's runtime data")
+	platform.AddCommand(summon, remove)
+	return platform
+}
+
+func platformRequest(ctx context.Context, address, method, path string, body io.Reader) (*http.Response, error) {
+	if err := validateAuthURL(address); err != nil {
+		return nil, err
+	}
+	session, err := loginCredential()
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(address, "/")+path, body)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+session)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	res, err := newAPIHTTPClient(2 * time.Minute).Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkAPIResponse(res); err != nil {
+		res.Body.Close()
+		return nil, err
+	}
+	return res, nil
+}
