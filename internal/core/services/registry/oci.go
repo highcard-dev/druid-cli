@@ -36,6 +36,8 @@ const chmodModeMask = os.ModePerm | os.ModeSetuid | os.ModeSetgid | os.ModeStick
 
 type OciClient struct {
 	credentialStore *CredentialStore
+	sessionHost     string
+	sessionToken    func(context.Context, string) (string, error)
 	// httpClient optionally overrides the HTTP client used by GetRepo.
 	// When nil, the default retry client or auth client is used.
 	httpClient *http.Client
@@ -50,6 +52,11 @@ func NewOciClient(credentialStore *CredentialStore) *OciClient {
 		credentialStore: credentialStore,
 		plainHTTP:       plainHTTPFromEnv(),
 	}
+}
+
+// UseSessionTokens resolves short-lived credentials for one registry only.
+func (c *OciClient) UseSessionTokens(host string, token func(context.Context, string) (string, error)) {
+	c.sessionHost, c.sessionToken = host, token
 }
 
 func plainHTTPFromEnv() bool {
@@ -84,6 +91,19 @@ func (c *OciClient) GetRepo(repoUrl string) (*remote.Repository, error) {
 		httpClient = c.httpClient
 	}
 
+	if repo.Reference.Registry == c.sessionHost && c.sessionToken != nil {
+		if repo.PlainHTTP && repo.Reference.Registry != "localhost" && !strings.HasPrefix(repo.Reference.Registry, "localhost:") && !strings.HasPrefix(repo.Reference.Registry, "127.0.0.1:") {
+			return nil, fmt.Errorf("Druid registry credentials require HTTPS")
+		}
+		repo.Client = &auth.Client{Client: httpClient, Cache: auth.NewCache(), Credential: func(ctx context.Context, host string) (auth.Credential, error) {
+			if host != c.sessionHost {
+				return auth.EmptyCredential, nil
+			}
+			token, err := c.sessionToken(ctx, repo.Reference.Repository)
+			return auth.Credential{AccessToken: token}, err
+		}}
+		return repo, nil
+	}
 	cred, _ := c.credentialStore.CredentialForRepo(repoUrl)
 	if cred.Username == "" || cred.Password == "" {
 		logger.Log().Warn("No registry credentials found for " + repoUrl + ". Trying to pull anonymously")

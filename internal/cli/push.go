@@ -32,8 +32,6 @@ var PushCommand = &cobra.Command{
 	Short: "Generate OCI Artifacts and push to a remote registry",
 	Args:  cobra.MaximumNArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		credStore := loadRegistryStore()
-
 		fullPath := currentWorkingDir()
 		artifact := ""
 		switch len(args) {
@@ -65,7 +63,7 @@ var PushCommand = &cobra.Command{
 
 		logger.Log().Info("Pushing "+repo+":"+tag+" to registry", zap.String("path", fullPath))
 
-		ociClient := registry.NewOciClient(credStore)
+		ociClient := registryClientFor("push")
 		if pushDisableTarReproducible {
 			ociClient.DisableTarReproducible()
 		}
