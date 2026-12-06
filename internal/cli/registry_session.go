@@ -25,6 +25,14 @@ func registryClientFor(action string) *registry.OciClient {
 	client := registry.NewOciClient(loadRegistryStore())
 	host := managedRegistryHost()
 	client.UseSessionTokens(host, func(ctx context.Context, repository string) (string, error) {
+		if path := os.Getenv("DRUID_REGISTRY_TOKEN_FILE"); path != "" {
+			file, err := os.Open(path)
+			if err != nil {
+				return "", err
+			}
+			defer file.Close()
+			return readRegistryGrant(file, host)
+		}
 		session, err := loginCredential()
 		if err != nil {
 			// A public pull also works on headless machines without a keyring.
@@ -62,14 +70,18 @@ func registryClientFor(action string) *registry.OciClient {
 		if err := checkAPIResponse(res); err != nil {
 			return "", fmt.Errorf("Druid registry authorization: %w", err)
 		}
-		var grant struct{ Token, Registry string }
-		if err := json.NewDecoder(io.LimitReader(res.Body, 64*1024)).Decode(&grant); err != nil {
-			return "", err
-		}
-		if grant.Registry != host || grant.Token == "" {
-			return "", fmt.Errorf("invalid token for requested registry")
-		}
-		return grant.Token, nil
+		return readRegistryGrant(res.Body, host)
 	})
 	return client
+}
+
+func readRegistryGrant(reader io.Reader, host string) (string, error) {
+	var grant struct{ Token, Registry string }
+	if err := json.NewDecoder(io.LimitReader(reader, 64*1024)).Decode(&grant); err != nil {
+		return "", err
+	}
+	if grant.Registry != host || grant.Token == "" {
+		return "", fmt.Errorf("invalid token for requested registry")
+	}
+	return grant.Token, nil
 }
