@@ -112,3 +112,39 @@ func TestPublicRegistryPullWithoutLogin(t *testing.T) {
 		t.Fatalf("anonymous pull returned %v, %v", tags, err)
 	}
 }
+
+func TestRegistryClientUsesMountedGrant(t *testing.T) {
+	var host string
+	reg := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "" {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="http://`+host+`/token",service="registry"`)
+			w.WriteHeader(401)
+			return
+		}
+		if r.URL.Path != "/v2/owner/scroll/tags/list" || r.Header.Get("Authorization") != "Bearer job-ticket" {
+			t.Error("unexpected registry request")
+		}
+		_, _ = w.Write([]byte(`{"tags":["latest"]}`))
+	}))
+	defer reg.Close()
+	host = strings.TrimPrefix(reg.URL, "http://")
+	t.Setenv("DRUID_REGISTRY_HOST", host)
+	t.Setenv("DRUID_REGISTRY_PLAIN_HTTP", "true")
+	t.Setenv("DRUID_CREDENTIAL_FILE", t.TempDir())
+	path := filepath.Join(t.TempDir(), "grant")
+	t.Setenv("DRUID_REGISTRY_TOKEN_FILE", path)
+	for _, registry := range []string{host, "other.example"} {
+		data, _ := json.Marshal(map[string]string{"registry": registry, "token": "job-ticket"})
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		repo, err := registryClientFor("push").GetRepo(host + "/owner/scroll")
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = repo.Tags(context.Background(), "", func([]string) error { return nil })
+		if (err == nil) != (registry == host) {
+			t.Fatalf("registry %s: %v", registry, err)
+		}
+	}
+}
