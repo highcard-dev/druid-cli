@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,7 +12,6 @@ import (
 	"time"
 
 	"github.com/highcard-dev/druid-cli/internal/core/services/registry"
-	"github.com/zalando/go-keyring"
 )
 
 func managedRegistryHost() string {
@@ -29,7 +27,8 @@ func registryClientFor(action string) *registry.OciClient {
 	client.UseSessionTokens(host, func(ctx context.Context, repository string) (string, error) {
 		session, err := loginCredential()
 		if err != nil {
-			if action == "pull" && (errors.Is(err, keyring.ErrNotFound) || errors.Is(err, os.ErrNotExist)) {
+			// A public pull also works on headless machines without a keyring.
+			if action == "pull" {
 				return "", nil
 			}
 			return "", fmt.Errorf("read Druid session (run druid login): %w", err)

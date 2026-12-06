@@ -70,3 +70,45 @@ func TestRegistryClientExchangesDruidSession(t *testing.T) {
 		t.Error("missing authenticated request")
 	}
 }
+
+func TestPublicRegistryPullWithoutLogin(t *testing.T) {
+	var registryURL string
+	const path = "/v2/team/public-scroll/tags/list"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/token":
+			if r.Header.Get("Authorization") != "" || r.URL.Query().Get("scope") != "repository:team/public-scroll:pull" {
+				t.Error("expected anonymous, repository-scoped exchange")
+			}
+			_, _ = w.Write([]byte(`{"token":"anonymous-pull"}`))
+		case path:
+			if r.Header.Get("Authorization") != "Bearer anonymous-pull" {
+				w.Header().Set("WWW-Authenticate", `Bearer realm="`+registryURL+`/token",service="registry",scope="repository:team/public-scroll:pull"`)
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			_, _ = w.Write([]byte(`{"name":"team/public-scroll","tags":["latest"]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	registryURL = server.URL
+	host := strings.TrimPrefix(registryURL, "http://")
+	t.Setenv("DRUID_REGISTRY_HOST", host)
+	t.Setenv("DRUID_REGISTRY_PLAIN_HTTP", "true")
+	// An unreadable credential store must allow the normal anonymous challenge.
+	t.Setenv("DRUID_CREDENTIAL_FILE", t.TempDir())
+	repo, err := registryClientFor("pull").GetRepo(host + "/team/public-scroll")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tags []string
+	err = repo.Tags(context.Background(), "", func(page []string) error {
+		tags = append(tags, page...)
+		return nil
+	})
+	if err != nil || len(tags) != 1 || tags[0] != "latest" {
+		t.Fatalf("anonymous pull returned %v, %v", tags, err)
+	}
+}
