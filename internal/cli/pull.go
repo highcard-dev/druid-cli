@@ -20,7 +20,7 @@ var PullCommand = &cobra.Command{
 			dir = args[1]
 		}
 
-		registryClient := registry.NewOciClient(loadRegistryStore())
+		registryClient := registryClientFor("pull")
 
 		err := registryClient.PullSelectiveWithOptions(dir, artifact, !pullNoData, nil, registry.TransferOptions{PreserveReleaseManifest: pullPreserveReleaseManifest})
 		if err != nil {
