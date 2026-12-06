@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -25,7 +26,7 @@ func authURL() string {
 	if value := os.Getenv("DRUID_AUTH_URL"); value != "" {
 		return strings.TrimRight(value, "/")
 	}
-	return "https://api.druid.gg/auth/v2"
+	return platformURL() + "/auth/v2"
 }
 func validateAuthURL(value string) error {
 	endpoint, err := url.Parse(value)
@@ -93,8 +94,30 @@ func callAuth(ctx context.Context, path, session string, data map[string]string)
 }
 
 func newDeviceLoginCommand() *cobra.Command {
-	var noBrowser bool
+	var noBrowser, apiKeyStdin bool
 	cmd := &cobra.Command{Use: "login", Short: "Sign in to your Druid account", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		if apiKeyStdin {
+			data, err := io.ReadAll(io.LimitReader(cmd.InOrStdin(), 4097))
+			if err != nil {
+				return err
+			}
+			key := strings.TrimSpace(string(data))
+			if len(data) > 4096 || !strings.HasPrefix(key, "druid_") || strings.ContainsAny(key, " \t\r\n") {
+				return errors.New("expected one Druid API key on stdin")
+			}
+			result, err := callAuth(cmd.Context(), "/token", key, nil)
+			if err != nil {
+				return err
+			}
+			if result.Token == "" {
+				return errors.New("Auth rejected the API key")
+			}
+			if err = saveLoginCredential(key); err != nil {
+				return err
+			}
+			fmt.Fprintln(cmd.OutOrStdout(), "Signed in to Druid.")
+			return nil
+		}
 		challenge, err := callAuth(cmd.Context(), "/device/code", "", map[string]string{"client_id": "druid-cli"})
 		if err != nil {
 			return err
@@ -144,15 +167,55 @@ func newDeviceLoginCommand() *cobra.Command {
 			if response.Session == "" {
 				return errors.New("Auth returned an empty session")
 			}
-			if err = keyring.Set(sessionService, authURL(), response.Session); err != nil {
+			if err = saveLoginCredential(response.Session); err != nil {
 				return fmt.Errorf("save session in system credential store: %w", err)
 			}
 			fmt.Fprintln(cmd.OutOrStdout(), "Signed in to Druid.")
 			return nil
 		}
 	}}
+	cmd.Flags().BoolVar(&apiKeyStdin, "api-key-stdin", false, "Read your Druid API key from standard input")
 	cmd.Flags().BoolVar(&noBrowser, "no-browser", false, "Print the approval URL without opening a browser")
+	cmd.MarkFlagsMutuallyExclusive("api-key-stdin", "no-browser")
 	return cmd
+}
+
+func saveLoginCredential(value string) error {
+	if path := os.Getenv("DRUID_CREDENTIAL_FILE"); path != "" {
+		temp, err := os.CreateTemp(filepath.Dir(path), ".druid-login-*")
+		if err != nil {
+			return err
+		}
+		defer os.Remove(temp.Name())
+		data, err := json.Marshal(struct{ AuthURL, Credential string }{authURL(), value})
+		if err == nil {
+			_, err = temp.Write(data)
+		}
+		closeErr := temp.Close()
+		if err != nil {
+			return err
+		}
+		if closeErr != nil {
+			return closeErr
+		}
+		return os.Rename(temp.Name(), path)
+	}
+	return keyring.Set(sessionService, authURL(), value)
+}
+
+func loginCredential() (string, error) {
+	if path := os.Getenv("DRUID_CREDENTIAL_FILE"); path != "" {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return "", err
+		}
+		var stored struct{ AuthURL, Credential string }
+		if err = json.Unmarshal(data, &stored); err != nil || stored.AuthURL != authURL() || stored.Credential == "" {
+			return "", errors.New("invalid login credential for this Auth URL")
+		}
+		return stored.Credential, nil
+	}
+	return keyring.Get(sessionService, authURL())
 }
 
 func druidBearerToken() (string, error) {
@@ -169,7 +232,7 @@ func druidBearerToken() (string, error) {
 	if token := strings.TrimSpace(os.Getenv("DRUID_API_TOKEN")); token != "" {
 		return token, nil
 	}
-	session, err := keyring.Get(sessionService, authURL())
+	session, err := loginCredential()
 	if err != nil {
 		return "", fmt.Errorf("read Druid session (run druid login): %w", err)
 	}

@@ -72,7 +72,7 @@ func registerOperatorCommands(root *cobra.Command) {
 		},
 	}
 	run.Flags().BoolVar(&wait, "wait", false, "Wait for the command to finish")
-	root.AddCommand(run)
+	root.AddCommand(run, newBackupCommand())
 
 	console := &cobra.Command{Use: "console", Short: "Inspect deployment consoles"}
 	logs := &cobra.Command{

@@ -20,7 +20,10 @@ check-client:
 oapi-codegen:
 	@test -x "$(OAPI_CODEGEN)" || GOBIN="$(abspath $(dir $(OAPI_CODEGEN)))" go install github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.5.1
 
-generate-api: generate-operator-api generate-publish-api
+generate-api: generate-operator-api generate-publish-api generate-backup-api
+
+generate-backup-api: oapi-codegen
+	"$(OAPI_CODEGEN)" -config api/backup-oapi-codegen.yaml api/backup.openapi.yaml
 
 generate-operator-api: oapi-codegen
 	"$(OAPI_CODEGEN)" -config api/operator-oapi-codegen.yaml api/operator.openapi.yaml
@@ -29,7 +32,7 @@ generate-publish-api: oapi-codegen
 	"$(OAPI_CODEGEN)" -config api/publish-oapi-codegen.yaml api/publish.openapi.json
 
 validate-api: generate-api
-	git diff --exit-code -- internal/operatorapi/generated.go internal/publishapi/generated.go
+	git diff --exit-code -- internal/operatorapi/generated.go internal/publishapi/generated.go internal/backupapi/generated.go
 
 generate-md-docs:
 	go run ./docs_md
