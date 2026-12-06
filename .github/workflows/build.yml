@@ -64,7 +64,7 @@ jobs:
           cat > "$RUNNER_TEMP/notes.md" <<NOTES
           The standalone client manages deployments through the Druid Operator. Runtime workers and daemon commands now ship with the Operator runtime.
 
-          Sign in with \`druid login\`. Registry credentials use \`druid registry login\`. Create an App with \`druid app create\` and publish its Scroll bundle with \`druid app publish <app-id> --release <pinned-scroll>\`.
+          Sign in with \`druid login\`. Use this login for private pulls and pushes to the Druid registry. Use \`druid registry login\` for third-party registries. Create an App with \`druid app create\` and publish its Scroll bundle with \`druid app publish <app-id> --release <pinned-scroll>\`.
 
           Download the Linux amd64 binary and verify with \`sha256sum -c druid.sha256\`. The Linux amd64/arm64 publishing image is \`$IMAGE@$DIGEST\`.
           NOTES
