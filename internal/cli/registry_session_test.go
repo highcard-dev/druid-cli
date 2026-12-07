@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/spf13/viper"
 )
 
 func TestRegistryClientExchangesDruidSession(t *testing.T) {
@@ -146,5 +148,115 @@ func TestRegistryClientUsesMountedGrant(t *testing.T) {
 		if (err == nil) != (registry == host) {
 			t.Fatalf("registry %s: %v", registry, err)
 		}
+	}
+}
+
+func TestManagedRobotLoginAndMountedGrantRotation(t *testing.T) {
+	const repository = "owner/scroll"
+	storage := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			t.Error("storage received registry credentials")
+		}
+		w.Write([]byte("blob"))
+	}))
+	defer storage.Close()
+	var host string
+	var expected string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/token":
+			u, p, ok := r.BasicAuth()
+			if !ok || u != "robot" || p != "secret" {
+				w.WriteHeader(401)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.Write([]byte(`{"token":"robot-ticket"}`))
+		case "/v2/", "/v2/" + repository + "/tags/list":
+			authorization := r.Header.Get("Authorization")
+			if authorization == "" {
+				w.Header().Set("WWW-Authenticate", `Bearer realm="http://`+host+`/token",service="registry"`)
+				w.WriteHeader(401)
+				return
+			}
+			if authorization != "Bearer "+expected {
+				w.WriteHeader(401)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.Write([]byte(`{"tags":["latest"]}`))
+		case "/redirect":
+			http.Redirect(w, r, storage.URL, http.StatusTemporaryRedirect)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	host = strings.TrimPrefix(server.URL, "http://")
+	t.Setenv("DRUID_REGISTRY_HOST", host)
+	t.Setenv("DRUID_REGISTRY_PLAIN_HTTP", "true")
+	t.Setenv("DRUID_REGISTRY_TOKEN_FILE", "")
+	// Use an empty local key store so the configured robot is the only login.
+	t.Setenv("DRUID_CREDENTIAL_FILE", filepath.Join(t.TempDir(), "session"))
+	previousUser, previousHost, previousPassword := registryUser, registryHost, registryPassword
+	t.Cleanup(func() {
+		registryUser, registryHost, registryPassword = previousUser, previousHost, previousPassword
+		viper.Reset()
+	})
+	viper.Reset()
+	config := filepath.Join(t.TempDir(), "druid.yaml")
+	if err := os.WriteFile(config, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	viper.SetConfigFile(config)
+	if err := viper.ReadInConfig(); err != nil {
+		t.Fatal(err)
+	}
+	registryHost, registryUser, registryPassword = host+"/owner", "robot", "secret"
+	expected = "robot-ticket"
+	if err := LoginCommand.RunE(LoginCommand, nil); err != nil {
+		t.Fatal(err)
+	}
+	robot, err := registryClientFor("push").GetRepo(host + "/" + repository)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accept := func([]string) error { return nil }
+	if err := robot.Tags(context.Background(), "", accept); err != nil {
+		t.Fatal(err)
+	}
+
+	file := filepath.Join(t.TempDir(), "grant.json")
+	t.Setenv("DRUID_REGISTRY_TOKEN_FILE", file)
+	job := registryClientFor("push")
+	if _, err := job.GetRepo("other.example/" + repository); err == nil {
+		t.Fatal("mounted grant accepted a different registry")
+	}
+	repo, err := job.GetRepo(host + "/" + repository)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ticket := range []string{"first", "renewed"} {
+		expected = ticket
+		value, _ := json.Marshal(map[string]string{"registry": host, "token": ticket})
+		if err := os.WriteFile(file, value, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.Tags(context.Background(), "", accept); err != nil {
+			t.Fatalf("rotated token failed: %v", err)
+		}
+	}
+	req, _ := http.NewRequest(http.MethodGet, server.URL+"/redirect", nil)
+	resp, err := repo.Client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	expected = "robot-ticket"
+	if err := repo.Tags(context.Background(), "", accept); err == nil {
+		t.Fatal("missing job grant fell back to robot")
 	}
 }

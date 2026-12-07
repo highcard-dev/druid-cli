@@ -30,7 +30,17 @@ Read commands emit JSON, except for the console stream.
 
 ## Package a Scroll
 
-Use `druid login` for private Scrolls on `artifacts.druid.gg`. The CLI exchanges the saved Druid session or API key for a short-lived credential for the requested repository. Set `DRUID_REGISTRY_HOST` for a self-hosted Druid registry. Use `druid registry login` for third-party registries. Use `druid validate <directory>`
+Use `druid login` for private Scrolls on `artifacts.druid.gg`. The CLI exchanges
+the saved Druid session or API key for a short-lived repository credential.
+Set `DRUID_REGISTRY_HOST` for a self-hosted Druid registry.
+
+To use an existing Harbor robot, configure its project with
+`druid registry login --host artifacts.druid.gg/<project> -u "$HARBOR_USER" -p "$HARBOR_PASSWORD"`.
+A matching registry credential takes precedence over a Druid session.
+A cloud publisher job uses its mounted repository grant exclusively and reloads
+it during upload. The same registry login command supports third-party registries.
+
+Use `druid validate <directory>`
 to check a Scroll, `druid push <registry>/<project>/<name>:<tag> <directory>` to
 package and upload it, or `druid pull <reference> [directory]` to fetch it.
 A successful push prints its immutable OCI reference to stdout. Named volume

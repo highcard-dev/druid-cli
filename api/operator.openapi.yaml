@@ -91,6 +91,33 @@ paths:
                 with_build: { type: boolean }
       responses:
         '200': { $ref: '#/components/responses/Object' }
+  /{id}/api/v1/scroll/commands/{command}/registry-grant:
+    parameters:
+      - { $ref: '#/components/parameters/DeploymentID' }
+      - { in: path, name: command, required: true, schema: { type: string } }
+    put:
+      operationId: setCommandRegistryGrant
+      summary: Mount or renew an owner-authorized push grant for a finite publisher command
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [registry, token]
+              properties:
+                registry: { type: string }
+                token: { type: string, writeOnly: true }
+      responses:
+        '204': { description: Grant stored }
+        '400': { description: The command has no publisher procedure }
+        '403': { description: Invalid owner or repository push grant }
+    delete:
+      operationId: deleteCommandRegistryGrant
+      summary: Remove the command's mounted registry grant
+      responses:
+        '204': { description: Grant removed }
+        '403': { description: Runtime owner mismatch }
 components:
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }

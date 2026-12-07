@@ -24,15 +24,18 @@ func managedRegistryHost() string {
 func registryClientFor(action string) *registry.OciClient {
 	client := registry.NewOciClient(loadRegistryStore())
 	host := managedRegistryHost()
-	client.UseSessionTokens(host, func(ctx context.Context, repository string) (string, error) {
-		if path := os.Getenv("DRUID_REGISTRY_TOKEN_FILE"); path != "" {
+	if path := os.Getenv("DRUID_REGISTRY_TOKEN_FILE"); path != "" {
+		client.UseMountedToken(host, func() (string, error) {
 			file, err := os.Open(path)
 			if err != nil {
 				return "", err
 			}
 			defer file.Close()
 			return readRegistryGrant(file, host)
-		}
+		})
+		return client
+	}
+	client.UseSessionTokens(host, func(ctx context.Context, repository string) (string, error) {
 		session, err := loginCredential()
 		if err != nil {
 			// A public pull also works on headless machines without a keyring.

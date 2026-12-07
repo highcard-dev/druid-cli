@@ -37,11 +37,20 @@ type PublishDeploymentAppJSONBody struct {
 	WithBuild *bool `json:"with_build,omitempty"`
 }
 
+// SetCommandRegistryGrantJSONBody defines parameters for SetCommandRegistryGrant.
+type SetCommandRegistryGrantJSONBody struct {
+	Registry string  `json:"registry"`
+	Token    *string `json:"token,omitempty"`
+}
+
 // PublishDeploymentAppJSONRequestBody defines body for PublishDeploymentApp for application/json ContentType.
 type PublishDeploymentAppJSONRequestBody PublishDeploymentAppJSONBody
 
 // RunCommandJSONRequestBody defines body for RunCommand for application/json ContentType.
 type RunCommandJSONRequestBody = RunCommandInput
+
+// SetCommandRegistryGrantJSONRequestBody defines body for SetCommandRegistryGrant for application/json ContentType.
+type SetCommandRegistryGrantJSONRequestBody SetCommandRegistryGrantJSONBody
 
 // RequestEditorFn  is the function signature for the RequestEditor callback function
 type RequestEditorFn func(ctx context.Context, req *http.Request) error
@@ -143,6 +152,14 @@ type ClientInterface interface {
 
 	// GetScroll request
 	GetScroll(ctx context.Context, id DeploymentID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteCommandRegistryGrant request
+	DeleteCommandRegistryGrant(ctx context.Context, id DeploymentID, command string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SetCommandRegistryGrantWithBody request with any body
+	SetCommandRegistryGrantWithBody(ctx context.Context, id DeploymentID, command string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	SetCommandRegistryGrant(ctx context.Context, id DeploymentID, command string, body SetCommandRegistryGrantJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetConsoleToken request
 	GetConsoleToken(ctx context.Context, id DeploymentID, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -258,6 +275,42 @@ func (c *Client) GetRelease(ctx context.Context, id DeploymentID, reqEditors ...
 
 func (c *Client) GetScroll(ctx context.Context, id DeploymentID, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetScrollRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeleteCommandRegistryGrant(ctx context.Context, id DeploymentID, command string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteCommandRegistryGrantRequest(c.Server, id, command)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) SetCommandRegistryGrantWithBody(ctx context.Context, id DeploymentID, command string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetCommandRegistryGrantRequestWithBody(c.Server, id, command, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) SetCommandRegistryGrant(ctx context.Context, id DeploymentID, command string, body SetCommandRegistryGrantJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetCommandRegistryGrantRequest(c.Server, id, command, body)
 	if err != nil {
 		return nil, err
 	}
@@ -585,6 +638,101 @@ func NewGetScrollRequest(server string, id DeploymentID) (*http.Request, error) 
 	return req, nil
 }
 
+// NewDeleteCommandRegistryGrantRequest generates requests for DeleteCommandRegistryGrant
+func NewDeleteCommandRegistryGrantRequest(server string, id DeploymentID, command string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "id", runtime.ParamLocationPath, id)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "command", runtime.ParamLocationPath, command)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/%s/api/v1/scroll/commands/%s/registry-grant", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewSetCommandRegistryGrantRequest calls the generic SetCommandRegistryGrant builder with application/json body
+func NewSetCommandRegistryGrantRequest(server string, id DeploymentID, command string, body SetCommandRegistryGrantJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSetCommandRegistryGrantRequestWithBody(server, id, command, "application/json", bodyReader)
+}
+
+// NewSetCommandRegistryGrantRequestWithBody generates requests for SetCommandRegistryGrant with any type of body
+func NewSetCommandRegistryGrantRequestWithBody(server string, id DeploymentID, command string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "id", runtime.ParamLocationPath, id)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "command", runtime.ParamLocationPath, command)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/%s/api/v1/scroll/commands/%s/registry-grant", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewGetConsoleTokenRequest generates requests for GetConsoleToken
 func NewGetConsoleTokenRequest(server string, id DeploymentID) (*http.Request, error) {
 	var err error
@@ -689,6 +837,14 @@ type ClientWithResponsesInterface interface {
 
 	// GetScrollWithResponse request
 	GetScrollWithResponse(ctx context.Context, id DeploymentID, reqEditors ...RequestEditorFn) (*GetScrollResponse, error)
+
+	// DeleteCommandRegistryGrantWithResponse request
+	DeleteCommandRegistryGrantWithResponse(ctx context.Context, id DeploymentID, command string, reqEditors ...RequestEditorFn) (*DeleteCommandRegistryGrantResponse, error)
+
+	// SetCommandRegistryGrantWithBodyWithResponse request with any body
+	SetCommandRegistryGrantWithBodyWithResponse(ctx context.Context, id DeploymentID, command string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetCommandRegistryGrantResponse, error)
+
+	SetCommandRegistryGrantWithResponse(ctx context.Context, id DeploymentID, command string, body SetCommandRegistryGrantJSONRequestBody, reqEditors ...RequestEditorFn) (*SetCommandRegistryGrantResponse, error)
 
 	// GetConsoleTokenWithResponse request
 	GetConsoleTokenWithResponse(ctx context.Context, id DeploymentID, reqEditors ...RequestEditorFn) (*GetConsoleTokenResponse, error)
@@ -869,6 +1025,48 @@ func (r GetScrollResponse) StatusCode() int {
 	return 0
 }
 
+type DeleteCommandRegistryGrantResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteCommandRegistryGrantResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteCommandRegistryGrantResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type SetCommandRegistryGrantResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+}
+
+// Status returns HTTPResponse.Status
+func (r SetCommandRegistryGrantResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SetCommandRegistryGrantResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type GetConsoleTokenResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -979,6 +1177,32 @@ func (c *ClientWithResponses) GetScrollWithResponse(ctx context.Context, id Depl
 		return nil, err
 	}
 	return ParseGetScrollResponse(rsp)
+}
+
+// DeleteCommandRegistryGrantWithResponse request returning *DeleteCommandRegistryGrantResponse
+func (c *ClientWithResponses) DeleteCommandRegistryGrantWithResponse(ctx context.Context, id DeploymentID, command string, reqEditors ...RequestEditorFn) (*DeleteCommandRegistryGrantResponse, error) {
+	rsp, err := c.DeleteCommandRegistryGrant(ctx, id, command, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteCommandRegistryGrantResponse(rsp)
+}
+
+// SetCommandRegistryGrantWithBodyWithResponse request with arbitrary body returning *SetCommandRegistryGrantResponse
+func (c *ClientWithResponses) SetCommandRegistryGrantWithBodyWithResponse(ctx context.Context, id DeploymentID, command string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetCommandRegistryGrantResponse, error) {
+	rsp, err := c.SetCommandRegistryGrantWithBody(ctx, id, command, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetCommandRegistryGrantResponse(rsp)
+}
+
+func (c *ClientWithResponses) SetCommandRegistryGrantWithResponse(ctx context.Context, id DeploymentID, command string, body SetCommandRegistryGrantJSONRequestBody, reqEditors ...RequestEditorFn) (*SetCommandRegistryGrantResponse, error) {
+	rsp, err := c.SetCommandRegistryGrant(ctx, id, command, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetCommandRegistryGrantResponse(rsp)
 }
 
 // GetConsoleTokenWithResponse request returning *GetConsoleTokenResponse
@@ -1183,6 +1407,38 @@ func ParseGetScrollResponse(rsp *http.Response) (*GetScrollResponse, error) {
 		}
 		response.JSON200 = &dest
 
+	}
+
+	return response, nil
+}
+
+// ParseDeleteCommandRegistryGrantResponse parses an HTTP response from a DeleteCommandRegistryGrantWithResponse call
+func ParseDeleteCommandRegistryGrantResponse(rsp *http.Response) (*DeleteCommandRegistryGrantResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteCommandRegistryGrantResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	return response, nil
+}
+
+// ParseSetCommandRegistryGrantResponse parses an HTTP response from a SetCommandRegistryGrantWithResponse call
+func ParseSetCommandRegistryGrantResponse(rsp *http.Response) (*SetCommandRegistryGrantResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SetCommandRegistryGrantResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
 	}
 
 	return response, nil
