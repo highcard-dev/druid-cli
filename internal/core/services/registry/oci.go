@@ -880,6 +880,12 @@ func (c *OciClient) PushWithOptions(folder string, repo string, tag string, over
 			}
 			for _, chunk := range chunks {
 				layerPath := filepath.Join(volumePath, chunk.Path)
+				// Install commands can create declared chunks after the initial push.
+				if _, err := os.Lstat(filepath.Join(folder, layerPath)); os.IsNotExist(err) {
+					continue
+				} else if err != nil {
+					return v1.Descriptor{}, err
+				}
 				desc, err := fs.Add(ctx, layerPath, string(domain.ArtifactTypeScrollData), layerPath)
 				if err != nil {
 					return v1.Descriptor{}, fmt.Errorf("pack volume %s chunk %s: %w", name, chunk.Name, err)

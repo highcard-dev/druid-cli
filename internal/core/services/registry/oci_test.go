@@ -456,7 +456,7 @@ func TestPushAnnotatesNamedVolumeLayers(t *testing.T) {
 	srv := fakeRegistry(t)
 	client := &OciClient{credentialStore: NewCredentialStore(nil), plainHTTP: true}
 	scroll := &domain.File{Volumes: map[string]domain.Volume{
-		"app": {Size: "1Gi", Chunks: []*domain.Chunks{{Name: "index", Path: "index.html"}}},
+		"app": {Size: "1Gi", Chunks: []*domain.Chunks{{Name: "index", Path: "index.html"}, {Name: "generated", Path: "generated.bin"}}},
 	}}
 	if _, err := client.Push(folder, strings.TrimPrefix(srv.URL, "http://")+"/test/game", "release", nil, false, scroll); err != nil {
 		t.Fatal(err)
