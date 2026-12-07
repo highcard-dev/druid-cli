@@ -24,7 +24,7 @@ func (s *CredentialStore) CredentialForRepo(repoURL string) (auth.Credential, er
 	for i := range s.registries {
 		reg := &s.registries[i]
 		host := normalizeRegistryPrefix(reg.Host)
-		if strings.HasPrefix(repoURL, host) && len(host) > bestLen {
+		if (repoURL == host || strings.HasPrefix(repoURL, host+"/")) && len(host) > bestLen {
 			bestMatch = reg
 			bestLen = len(host)
 		}

@@ -36,3 +36,16 @@ func TestCredentialForRepoUsesMostSpecificNormalizedMatch(t *testing.T) {
 		t.Fatalf("CredentialForRepo returned %#v, want most specific credential", cred)
 	}
 }
+
+func TestCredentialForRepoRespectsPathAndHostBoundaries(t *testing.T) {
+	for _, test := range []struct{ scope, repo string }{
+		{"registry.example/team", "registry.example/team-preview/scroll"},
+		{"registry.example", "registry.example.test/team/scroll"},
+	} {
+		store := NewCredentialStore([]domain.RegistryCredential{{Host: test.scope, Username: "robot", Password: "secret"}})
+		cred, err := store.CredentialForRepo(test.repo)
+		if err != nil || cred.Username != "" || cred.Password != "" {
+			t.Fatalf("credential matched %s outside %s", test.repo, test.scope)
+		}
+	}
+}

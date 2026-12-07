@@ -37,6 +37,7 @@ const chmodModeMask = os.ModePerm | os.ModeSetuid | os.ModeSetgid | os.ModeStick
 type OciClient struct {
 	credentialStore *CredentialStore
 	sessionHost     string
+	mountedToken    func() (string, error)
 	sessionToken    func(context.Context, string) (string, error)
 	// httpClient optionally overrides the HTTP client used by GetRepo.
 	// When nil, the default retry client or auth client is used.
@@ -57,6 +58,34 @@ func NewOciClient(credentialStore *CredentialStore) *OciClient {
 // UseSessionTokens resolves short-lived credentials for one registry only.
 func (c *OciClient) UseSessionTokens(host string, token func(context.Context, string) (string, error)) {
 	c.sessionHost, c.sessionToken = host, token
+}
+
+// UseMountedToken restricts this client to the job's registry and reloads the grant for each request.
+func (c *OciClient) UseMountedToken(host string, read func() (string, error)) {
+	c.sessionHost, c.mountedToken = host, read
+}
+
+type mountedGrantTransport struct {
+	host      string
+	plainHTTP bool
+	read      func() (string, error)
+	next      http.RoundTripper
+}
+
+func (t mountedGrantTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	// Signed redirects to object storage must not carry the registry grant.
+	if req.URL.Host == t.host && (req.URL.Scheme == "https" || t.plainHTTP && req.URL.Scheme == "http") {
+		token, err := t.read()
+		if err != nil {
+			if req.Body != nil {
+				_ = req.Body.Close()
+			}
+			return nil, err
+		}
+		req = req.Clone(req.Context())
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	return t.next.RoundTrip(req)
 }
 
 func plainHTTPFromEnv() bool {
@@ -91,10 +120,25 @@ func (c *OciClient) GetRepo(repoUrl string) (*remote.Repository, error) {
 		httpClient = c.httpClient
 	}
 
-	if repo.Reference.Registry == c.sessionHost && c.sessionToken != nil {
-		if repo.PlainHTTP && repo.Reference.Registry != "localhost" && !strings.HasPrefix(repo.Reference.Registry, "localhost:") && !strings.HasPrefix(repo.Reference.Registry, "127.0.0.1:") {
-			return nil, fmt.Errorf("Druid registry credentials require HTTPS")
+	managed := repo.Reference.Registry == c.sessionHost
+	if c.mountedToken != nil && !managed {
+		return nil, fmt.Errorf("job registry grant is restricted to %s", c.sessionHost)
+	}
+	if managed && repo.PlainHTTP && repo.Reference.Registry != "localhost" && !strings.HasPrefix(repo.Reference.Registry, "localhost:") && !strings.HasPrefix(repo.Reference.Registry, "127.0.0.1:") {
+		return nil, fmt.Errorf("Druid registry credentials require HTTPS")
+	}
+	if c.mountedToken != nil {
+		scoped := *httpClient
+		next := scoped.Transport
+		if next == nil {
+			next = http.DefaultTransport
 		}
+		scoped.Transport = mountedGrantTransport{host: c.sessionHost, plainHTTP: c.plainHTTP, read: c.mountedToken, next: next}
+		repo.Client = &scoped
+		return repo, nil
+	}
+	cred, _ := c.credentialStore.CredentialForRepo(repoUrl)
+	if managed && c.sessionToken != nil && cred.Username == "" {
 		repo.Client = &auth.Client{Client: httpClient, Cache: auth.NewCache(), Credential: func(ctx context.Context, host string) (auth.Credential, error) {
 			if host != c.sessionHost {
 				return auth.EmptyCredential, nil
@@ -104,7 +148,6 @@ func (c *OciClient) GetRepo(repoUrl string) (*remote.Repository, error) {
 		}}
 		return repo, nil
 	}
-	cred, _ := c.credentialStore.CredentialForRepo(repoUrl)
 	if cred.Username == "" || cred.Password == "" {
 		logger.Log().Warn("No registry credentials found for " + repoUrl + ". Trying to pull anonymously")
 		if c.httpClient != nil {
@@ -117,7 +160,7 @@ func (c *OciClient) GetRepo(repoUrl string) (*remote.Repository, error) {
 		host := extractHost(repoUrl)
 		repo.Client = &auth.Client{
 			Client:     httpClient,
-			Cache:      auth.DefaultCache,
+			Cache:      auth.NewCache(),
 			Credential: auth.StaticCredential(host, cred),
 		}
 	}
@@ -164,7 +207,7 @@ func ValidateCredentials(host, username, password string) error {
 	reg.PlainHTTP = plainHTTPFromEnv()
 	reg.Client = &auth.Client{
 		Client: retry.DefaultClient,
-		Cache:  auth.DefaultCache,
+		Cache:  auth.NewCache(),
 		Credential: auth.StaticCredential(registryHost, auth.Credential{
 			Username: username,
 			Password: password,
