@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/highcard-dev/druid-cli/internal/core/domain"
 	"github.com/highcard-dev/druid-cli/internal/core/services/registry"
@@ -15,15 +16,18 @@ var registryPassword string
 
 var LoginCommand = &cobra.Command{
 	Use:   "login",
-	Short: "Login to OCI registry",
+	Short: "Log in to a third-party OCI registry",
 	Long: `Add or update registry credentials in the configuration.
 Supports multiple registries with path-based credential matching.
 
 Examples:
   druid login  # Sign in with your Druid account
-  druid registry login --host artifacts.druid.gg/my-project -u "$HARBOR_USER" -p "$HARBOR_PASSWORD"
   druid registry login --host registry-1.docker.io -u user -p pass`,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		host, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(registryHost), "https://"), "http://"), "/")
+		if strings.EqualFold(host, managedRegistryHost()) || strings.EqualFold(host, defaultManagedRegistryHost) {
+			return fmt.Errorf("use druid login for %s", host)
+		}
 		if err := registry.ValidateCredentials(registryHost, registryUser, registryPassword); err != nil {
 			return fmt.Errorf("login failed: %w", err)
 		}

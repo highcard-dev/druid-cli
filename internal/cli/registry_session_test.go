@@ -10,10 +10,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/highcard-dev/druid-cli/internal/core/domain"
 	"github.com/spf13/viper"
 )
 
-func TestRegistryClientExchangesDruidSession(t *testing.T) {
+func TestManagedRegistryUsesDruidSessionEvenWithSavedPassword(t *testing.T) {
 	const repository = "owner/scroll"
 	var registryHost string
 	received := make(chan string, 2)
@@ -48,6 +49,9 @@ func TestRegistryClientExchangesDruidSession(t *testing.T) {
 	defer storage.Close()
 	registryHost = strings.TrimPrefix(storage.URL, "http://")
 	t.Setenv("DRUID_REGISTRY_HOST", registryHost)
+	viper.Reset()
+	t.Cleanup(viper.Reset)
+	viper.Set("registries", []domain.RegistryCredential{{Host: registryHost + "/owner", Username: "old-robot", Password: "old-secret"}})
 	t.Setenv("DRUID_AUTH_URL", app.URL+"/auth/v2")
 	t.Setenv("DRUID_REGISTRY_PLAIN_HTTP", "true")
 	file := filepath.Join(t.TempDir(), "session")
@@ -151,7 +155,7 @@ func TestRegistryClientUsesMountedGrant(t *testing.T) {
 	}
 }
 
-func TestManagedRobotLoginAndMountedGrantRotation(t *testing.T) {
+func TestThirdPartyRobotLoginAndMountedGrantRotation(t *testing.T) {
 	const repository = "owner/scroll"
 	storage := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "" {
@@ -193,7 +197,7 @@ func TestManagedRobotLoginAndMountedGrantRotation(t *testing.T) {
 	}))
 	defer server.Close()
 	host = strings.TrimPrefix(server.URL, "http://")
-	t.Setenv("DRUID_REGISTRY_HOST", host)
+	t.Setenv("DRUID_REGISTRY_HOST", "artifacts.druid.gg")
 	t.Setenv("DRUID_REGISTRY_PLAIN_HTTP", "true")
 	t.Setenv("DRUID_REGISTRY_TOKEN_FILE", "")
 	// Use an empty local key store so the configured robot is the only login.
@@ -212,7 +216,12 @@ func TestManagedRobotLoginAndMountedGrantRotation(t *testing.T) {
 	if err := viper.ReadInConfig(); err != nil {
 		t.Fatal(err)
 	}
-	registryHost, registryUser, registryPassword = host+"/owner", "robot", "secret"
+	registryHost, registryUser, registryPassword = "https://artifacts.druid.gg/owner", "robot", "secret"
+	if err := LoginCommand.RunE(LoginCommand, nil); err == nil || !strings.Contains(err.Error(), "use druid login") {
+		t.Fatalf("managed login must use Better Auth: %v", err)
+	}
+
+	registryHost = host + "/owner"
 	expected = "robot-ticket"
 	if err := LoginCommand.RunE(LoginCommand, nil); err != nil {
 		t.Fatal(err)
@@ -227,6 +236,7 @@ func TestManagedRobotLoginAndMountedGrantRotation(t *testing.T) {
 	}
 
 	file := filepath.Join(t.TempDir(), "grant.json")
+	t.Setenv("DRUID_REGISTRY_HOST", host)
 	t.Setenv("DRUID_REGISTRY_TOKEN_FILE", file)
 	job := registryClientFor("push")
 	if _, err := job.GetRepo("other.example/" + repository); err == nil {

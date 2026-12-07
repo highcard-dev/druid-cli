@@ -34,11 +34,9 @@ Use `druid login` for private Scrolls on `artifacts.druid.gg`. The CLI exchanges
 the saved Druid session or API key for a short-lived repository credential.
 Set `DRUID_REGISTRY_HOST` for a self-hosted Druid registry.
 
-To use an existing Harbor robot, configure its project with
-`druid registry login --host artifacts.druid.gg/<project> -u "$HARBOR_USER" -p "$HARBOR_PASSWORD"`.
-A matching registry credential takes precedence over a Druid session.
-A cloud publisher job uses its mounted repository grant exclusively and reloads
-it during upload. The same registry login command supports third-party registries.
+For the Druid registry, `druid push` and `druid pull` use the Druid session,
+even if an older registry password is saved. Hosted publisher jobs use
+their mounted grants. Use `druid registry login` for third-party registries.
 
 Use `druid validate <directory>`
 to check a Scroll, `druid push <registry>/<project>/<name>:<tag> <directory>` to
@@ -49,7 +47,7 @@ chunks are packaged from `data/<volume>/`, using the volume declaration in
 
 ## Publish an App
 
-Set `DRUID_API_URL` to override the default Core URL (`https://api.druid.gg/core`). An App has a stable ID and its own visibility.
+Set `DRUID_API_URL` to override the default Core URL (`https://api-selfhosted.druid.gg/core`). An App has a stable ID and its own visibility.
 Declare the built files in your Scroll and push it to your registry project.
 
 ```yaml
