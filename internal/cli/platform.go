@@ -19,7 +19,7 @@ func platformURL() string {
 	if base := os.Getenv("DRUID_PLATFORM_URL"); base != "" {
 		return strings.TrimRight(base, "/")
 	}
-	return "https://api.druid.gg"
+	return "https://api-selfhosted.druid.gg"
 }
 
 func newPlatformCommand() *cobra.Command {

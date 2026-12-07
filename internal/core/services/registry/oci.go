@@ -137,8 +137,7 @@ func (c *OciClient) GetRepo(repoUrl string) (*remote.Repository, error) {
 		repo.Client = &scoped
 		return repo, nil
 	}
-	cred, _ := c.credentialStore.CredentialForRepo(repoUrl)
-	if managed && c.sessionToken != nil && cred.Username == "" {
+	if managed && c.sessionToken != nil {
 		repo.Client = &auth.Client{Client: httpClient, Cache: auth.NewCache(), Credential: func(ctx context.Context, host string) (auth.Credential, error) {
 			if host != c.sessionHost {
 				return auth.EmptyCredential, nil
@@ -148,6 +147,7 @@ func (c *OciClient) GetRepo(repoUrl string) (*remote.Repository, error) {
 		}}
 		return repo, nil
 	}
+	cred, _ := c.credentialStore.CredentialForRepo(repoUrl)
 	if cred.Username == "" || cred.Password == "" {
 		logger.Log().Warn("No registry credentials found for " + repoUrl + ". Trying to pull anonymously")
 		if c.httpClient != nil {

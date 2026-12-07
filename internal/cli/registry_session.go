@@ -14,11 +14,13 @@ import (
 	"github.com/highcard-dev/druid-cli/internal/core/services/registry"
 )
 
+const defaultManagedRegistryHost = "artifacts.druid.gg"
+
 func managedRegistryHost() string {
 	if host := os.Getenv("DRUID_REGISTRY_HOST"); host != "" {
 		return host
 	}
-	return "artifacts.druid.gg"
+	return defaultManagedRegistryHost
 }
 
 func registryClientFor(action string) *registry.OciClient {
