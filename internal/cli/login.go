@@ -20,10 +20,10 @@ var LoginCommand = &cobra.Command{
 Supports multiple registries with path-based credential matching.
 
 Examples:
-  druid registry login --host registry-1.docker.io -u user -p pass
-  druid login  # Sign in to the Druid registry`,
+  druid login  # Sign in with your Druid account
+  druid registry login --host artifacts.druid.gg/my-project -u "$HARBOR_USER" -p "$HARBOR_PASSWORD"
+  druid registry login --host registry-1.docker.io -u user -p pass`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-
 		if err := registry.ValidateCredentials(registryHost, registryUser, registryPassword); err != nil {
 			return fmt.Errorf("login failed: %w", err)
 		}
