@@ -19,6 +19,7 @@ invocation with `--operator-url`.
 | `druid health <deployment>` | Show runtime health |
 | `druid inspect <deployment>` | Show the parsed Scroll |
 | `druid release <deployment>` | Show the installed Scroll digest |
+| `druid update <deployment> <repository@sha256:digest>` | Install a Scroll revision through Core and wait for its digest |
 | `druid queue <deployment>` | Show queued commands and procedure status |
 | `druid ports <deployment>` | Show runtime ports |
 | `druid run <deployment> <command> [--wait]` | Run an existing Scroll command |
