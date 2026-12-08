@@ -54,7 +54,7 @@ chunks are packaged from `data/<volume>/`, using the volume declaration in
 ## Publish an App
 
 Set `DRUID_API_URL` to override the default Core URL (`https://api-selfhosted.druid.gg/core`). An App has a stable ID and its own visibility.
-Declare the built files in your Scroll and push it to your registry project.
+Declare the built files in your local Scroll.
 
 ```yaml
 ui:
@@ -63,9 +63,8 @@ ui:
 ```
 
 ```sh
-release=$(druid push "$repository:release" .)
 app=$(druid apps create --name game --public | jq -r .id)
-druid app "$app" publish --release "$release"
+druid app "$app" publish
 druid app "$app" visibility private
 ```
 

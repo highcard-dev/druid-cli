@@ -17,7 +17,8 @@ jq -e '
   | .components.schemas |= with_entries(select(.key | IN("DeclareUiBundleInput", "DeclaredUiBundle", "CreateAppInput", "AppVisibility", "AppView", "UiBundleUpload")))
   | select(.paths["/v1/apps/{id}/bundles"].post.operationId == "declareAppBundle")
   | select(.paths["/v1/apps/{id}/bundles/{bundleVersion}/publish"].put.operationId == "publishAppBundle")
-  | select(.components.schemas.DeclareUiBundleInput.properties.scrollRef.type == "string")
+  | select(.components.schemas.DeclareUiBundleInput.properties.wasmPath.type == "string")
+  | select(.components.schemas.DeclareUiBundleInput.properties.assets.items.type == "string")
 ' "$spec" > "$snapshot"
 cp "$snapshot" api/publish.openapi.json
 make generate-publish-api

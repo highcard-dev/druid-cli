@@ -14,7 +14,7 @@ import (
 	"github.com/highcard-dev/druid-cli/internal/publishapi"
 )
 
-func TestPublishUsesPinnedScrollAndUploadsBeforeFinalize(t *testing.T) {
+func TestPublishUsesLocalScrollAndUploadsBeforeFinalize(t *testing.T) {
 	const version = "a1111111-1111-4111-8111-111111111111"
 	const wasm = "public/game.wasm"
 	const asset = "public/assets/game icon.png"
@@ -28,7 +28,7 @@ func TestPublishUsesPinnedScrollAndUploadsBeforeFinalize(t *testing.T) {
 	}{
 		{name: "success", asset: asset, putStatus: 200, want: []string{"declare", "game.wasm", "game icon.png", "finalize"}},
 		{name: "named volume", asset: asset, volume: true, putStatus: 200, want: []string{"declare", "game.wasm", "game icon.png", "finalize"}},
-		{name: "mismatched release", asset: "unexpected.png", want: []string{"declare"}, wantError: "differ"},
+		{name: "mismatched upload paths", asset: "unexpected.png", want: []string{"declare"}, wantError: "differ"},
 		{name: "storage failure", asset: asset, putStatus: 503, want: []string{"declare", "game.wasm"}, wantError: "503"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -53,8 +53,6 @@ func TestPublishUsesPinnedScrollAndUploadsBeforeFinalize(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			digest := "sha256:" + strings.Repeat("a", 64)
-			ref := "registry.example/owner/game@" + digest
 			var calls []string
 			gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
@@ -64,7 +62,7 @@ func TestPublishUsesPinnedScrollAndUploadsBeforeFinalize(t *testing.T) {
 						t.Error("invalid declaration request")
 					}
 					var request publishapi.DeclareUiBundleInput
-					if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request.ScrollRef != ref {
+					if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request.WasmPath != wasm || !reflect.DeepEqual(request.Assets, []string{asset}) {
 						t.Errorf("got declaration %+v, %v", request, err)
 					}
 					w.Header().Set("Content-Type", "application/json")
@@ -105,7 +103,7 @@ func TestPublishUsesPinnedScrollAndUploadsBeforeFinalize(t *testing.T) {
 			}))
 			defer gateway.Close()
 
-			got, err := publishScrollUI(t.Context(), gateway.URL+"/core", "fixture", "game", ref, scrollPath, "")
+			got, err := publishScrollUI(t.Context(), gateway.URL+"/core", "fixture", "game", scrollPath, "")
 			if test.wantError != "" {
 				if err == nil || !strings.Contains(err.Error(), test.wantError) {
 					t.Fatalf("got %v, expected %q", err, test.wantError)
