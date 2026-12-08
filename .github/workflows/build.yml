@@ -6,6 +6,10 @@ on:
         description: Stable release tag, e.g. v1.0.0
         required: true
         type: string
+      make_latest:
+        description: Make this release the default download
+        type: boolean
+        default: true
 
 concurrency: druid-cli-release
 jobs:
@@ -17,6 +21,7 @@ jobs:
       packages: write
     env:
       VERSION: ${{ inputs.version }}
+      MAKE_LATEST: ${{ inputs.make_latest }}
       IMAGE: ghcr.io/highcard-dev/druid-cli
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -58,14 +63,15 @@ jobs:
         run: |
           for arch in amd64 arm64; do
             [[ "$(docker run --rm --platform linux/$arch "$IMAGE@$DIGEST" version 2>&1 | tail -1)" == "Version: $VERSION" ]]
-            docker run --rm --platform linux/$arch "$IMAGE@$DIGEST" app publish --help
+            docker run --rm --platform linux/$arch "$IMAGE@$DIGEST" app example publish --help
+            docker run --rm --platform linux/$arch "$IMAGE@$DIGEST" deployment example console list --help
           done
           docker buildx imagetools create --tag "$IMAGE:$VERSION" "$IMAGE@$DIGEST"
           cat > "$RUNNER_TEMP/notes.md" <<NOTES
           The standalone client manages deployments through the Druid Operator. Runtime workers and daemon commands now ship with the Operator runtime.
 
-          Sign in with \`druid login\`. Use this login for private pulls and pushes to the Druid registry. To use an existing Harbor robot on artifacts.druid.gg, configure its project with \`druid registry login --host artifacts.druid.gg/<project> -u <robot> -p <password>\`. The same command supports third-party registries. Cloud publisher jobs reload their scoped grant during uploads. Create an App with \`druid app create\` and publish its Scroll bundle with \`druid app publish <app-id> --release <pinned-scroll>\`.
+          Sign in with \`druid login\` for private pulls and pushes. List deployments with \`druid deployments list\`. Create an App with \`druid apps create\` and publish its Scroll bundle with \`druid app <app-id> publish --release <pinned-scroll>\`.
 
           Download the Linux amd64 binary and verify with \`sha256sum -c druid.sha256\`. The Linux amd64/arm64 publishing image is \`$IMAGE@$DIGEST\`.
           NOTES
-          gh release create "$VERSION" bin/druid bin/druid.sha256 --target "$GITHUB_SHA" --latest --title "$VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release create "$VERSION" bin/druid bin/druid.sha256 --target "$GITHUB_SHA" --latest="$MAKE_LATEST" --title "$VERSION" --notes-file "$RUNNER_TEMP/notes.md"

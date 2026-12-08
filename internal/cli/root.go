@@ -23,7 +23,8 @@ func init() {
 	RootCmd.PersistentFlags().StringVar(&configFile, "config", "", "Path to config file (default: ~/.druid.yaml)")
 	registerOperatorCommands(RootCmd)
 	registerPublicUICommands(RootCmd)
-	RootCmd.AddCommand(newPlatformCommand(), newUpdateCommand())
+	RootCmd.AddCommand(newDeviceLoginCommand())
+	configureScopeHelp(RootCmd)
 }
 
 func initConfig() {

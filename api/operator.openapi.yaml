@@ -25,6 +25,22 @@ paths:
       operationId: getRelease
       responses:
         '200': { $ref: '#/components/responses/Object' }
+    post:
+      operationId: requestRelease
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [artifact, expected_installed_digest]
+              properties:
+                artifact: { type: string }
+                expected_installed_digest: { type: string }
+      responses:
+        '202': { description: Release queued }
+        '409': { description: Deployment changed or already has a pending operation }
+        '422': { description: Deployment cannot read the requested Scroll revision }
   /{id}/api/v1/queue:
     parameters: [ { $ref: '#/components/parameters/DeploymentID' } ]
     get:

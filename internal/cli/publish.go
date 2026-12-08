@@ -27,7 +27,7 @@ var pinnedScrollDigest = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
 
 func newPublishCommand() *cobra.Command {
 	var release, scrollPath, bundleRoot string
-	cmd := &cobra.Command{Use: "publish <app-id>", Short: "Publish the bundle declared by a Scroll", Args: cobra.ExactArgs(1), SilenceUsage: true,
+	cmd := &cobra.Command{Use: "publish", Short: "Publish the bundle declared by a Scroll", Args: cobra.NoArgs, SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			apiURL, err := cmd.Flags().GetString("api-url")
 			if err != nil {
@@ -37,7 +37,7 @@ func newPublishCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			wasm, err := publishScrollUI(cmd.Context(), apiURL, token, args[0], release, scrollPath, bundleRoot)
+			wasm, err := publishScrollUI(cmd.Context(), apiURL, token, resourceID(cmd), release, scrollPath, bundleRoot)
 			if err != nil {
 				return err
 			}

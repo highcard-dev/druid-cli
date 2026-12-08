@@ -22,11 +22,29 @@ func platformURL() string {
 	return "https://api-selfhosted.druid.gg"
 }
 
-func newPlatformCommand() *cobra.Command {
+func registerPlatformCommands(root, deployment *cobra.Command) {
 	var address, plan, kind, icon string
 	var idle, purge bool
-	platform := &cobra.Command{Use: "platform", Short: "Manage deployments on the Druid platform"}
-	platform.PersistentFlags().StringVar(&address, "platform-url", platformURL(), "Druid platform gateway URL")
+	deployments := &cobra.Command{Use: "deployments", Short: "List and summon deployments"}
+	deployments.PersistentFlags().StringVar(&address, "platform-url", platformURL(), "Druid platform gateway URL")
+	deployment.PersistentFlags().StringVar(&address, "platform-url", platformURL(), "Druid platform gateway URL")
+	list := &cobra.Command{Use: "list", Short: "List your deployments", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		res, err := platformRequest(cmd.Context(), address, http.MethodGet, "/engine/api/v1/deployments", nil)
+		if err != nil {
+			return err
+		}
+		defer res.Body.Close()
+		var entries []json.RawMessage
+		if err := json.NewDecoder(io.LimitReader(res.Body, apiResponseLimit)).Decode(&entries); err != nil {
+			return err
+		}
+		if entries == nil {
+			entries = []json.RawMessage{}
+		}
+		output := json.NewEncoder(cmd.OutOrStdout())
+		output.SetIndent("", "  ")
+		return output.Encode(entries)
+	}}
 	summon := &cobra.Command{Use: "summon <artifact>", Short: "Summon a Scroll and print its deployment ID", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		body := map[string]any{"selection": map[string]string{"plan": plan, "type": kind}, "artifact": args[0], "idle": idle, "icon": icon}
 		data, err := json.Marshal(body)
@@ -55,8 +73,8 @@ func newPlatformCommand() *cobra.Command {
 	summon.Flags().StringVar(&kind, "type", "Full", "Deployment type")
 	summon.Flags().StringVar(&icon, "icon", "basic", "Deployment icon")
 	summon.Flags().BoolVar(&idle, "idle", false, "Prepare the Scroll without starting its server")
-	remove := &cobra.Command{Use: "delete <deployment>", Short: "Delete an owned platform deployment", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
-		id := args[0]
+	remove := &cobra.Command{Use: "delete", Short: "Delete an owned deployment", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		id := resourceID(cmd)
 		if id == "" || id == "." || id == ".." || url.PathEscape(id) != id {
 			return fmt.Errorf("expected a deployment ID")
 		}
@@ -71,8 +89,9 @@ func newPlatformCommand() *cobra.Command {
 		return res.Body.Close()
 	}}
 	remove.Flags().BoolVar(&purge, "purge", false, "Delete the deployment's runtime data")
-	platform.AddCommand(summon, remove)
-	return platform
+	deployments.AddCommand(list, summon)
+	deployment.AddCommand(remove)
+	root.AddCommand(deployments)
 }
 
 func platformRequest(ctx context.Context, address, method, path string, body io.Reader) (*http.Response, error) {

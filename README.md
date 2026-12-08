@@ -16,16 +16,20 @@ invocation with `--operator-url`.
 
 | Command | Operation |
 | --- | --- |
-| `druid health <deployment>` | Show runtime health |
-| `druid inspect <deployment>` | Show the parsed Scroll |
-| `druid release <deployment>` | Show the installed Scroll digest |
-| `druid update <deployment> <repository@sha256:digest>` | Install a Scroll revision through Core and wait for its digest |
-| `druid queue <deployment>` | Show queued commands and procedure status |
-| `druid ports <deployment>` | Show runtime ports |
-| `druid run <deployment> <command> [--wait]` | Run an existing Scroll command |
-| `druid console list <deployment>` | List console IDs |
-| `druid console logs <deployment> <console>` | Stream a console's output |
-| `druid deployment-ui publish <deployment> <app-id>` | Publish a bundle built in the cluster |
+| `druid deployments list` | List your deployments |
+| `druid deployments summon <artifact> --plan <slug>` | Summon a Scroll |
+| `druid deployment <id> delete [--purge]` | Delete a deployment and optionally its data |
+| `druid deployment <id> backup <target-ref>` | Write a backup to an OCI registry |
+| `druid deployment <id> health` | Show runtime health |
+| `druid deployment <id> inspect` | Show the parsed Scroll |
+| `druid deployment <id> release` | Show the installed Scroll digest |
+| `druid deployment <id> update <repository@sha256:digest>` | Ask the Operator to check registry access and install the pinned revision |
+| `druid deployment <id> queue` | Show queued commands and procedure status |
+| `druid deployment <id> ports` | Show runtime ports |
+| `druid deployment <id> run <command> [--wait]` | Run an existing Scroll command |
+| `druid deployment <id> console list` | List console IDs |
+| `druid deployment <id> console logs <console>` | Stream a console's output |
+| `druid deployment <id> ui publish <app-id>` | Publish a bundle built in the cluster |
 
 Read commands emit JSON, except for the console stream.
 
@@ -37,7 +41,8 @@ Set `DRUID_REGISTRY_HOST` for a self-hosted Druid registry.
 
 For the Druid registry, `druid push` and `druid pull` use the Druid session,
 even if an older registry password is saved. Hosted publisher jobs use
-their mounted grants. Use `druid registry login` for third-party registries.
+their mounted grants. For third-party registries, provide credentials in the
+`registries` list in the CLI config file.
 
 Use `druid validate <directory>`
 to check a Scroll, `druid push <registry>/<project>/<name>:<tag> <directory>` to
@@ -59,13 +64,12 @@ ui:
 
 ```sh
 release=$(druid push "$repository:release" .)
-app=$(druid app create --name game --public | jq -r .id)
-druid app publish "$app" --release "$release"
-druid app visibility "$app" private
+app=$(druid apps create --name game --public | jq -r .id)
+druid app "$app" publish --release "$release"
+druid app "$app" visibility private
 ```
 
-`druid app list` shows your Apps. `druid app explore` lists public Apps with a live bundle.
-`druid publish <app-id>` is a shortcut for `druid app publish <app-id>`.
+`druid apps list` shows your Apps. `druid apps explore` lists public Apps with a live bundle.
 The same publisher runs inside Kubernetes with a deployment credential mounted at `DRUID_TOKEN_FILE`.
 
 ## API generation

@@ -30,9 +30,9 @@ func readBackupOperation(response *http.Response, err error) (backupapi.Operatio
 func newBackupCommand() *cobra.Command {
 	var address string
 	cmd := &cobra.Command{
-		Use: "backup <deployment> <target-ref>", Short: "Back up a deployment and print its immutable artifact reference", Args: cobra.ExactArgs(2),
+		Use: "backup <target-ref>", Short: "Back up a deployment and print its immutable artifact reference", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			target, err := registry.ParseReference(args[1])
+			target, err := registry.ParseReference(args[0])
 			if err != nil || target.ValidateReferenceAsTag() != nil {
 				return fmt.Errorf("expected a tagged OCI target")
 			}
@@ -47,7 +47,7 @@ func newBackupCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			op, err := readBackupOperation(client.CreateBackup(cmd.Context(), backupapi.CreateBackupRequest{DeploymentId: args[0], Target: &args[1]}))
+			op, err := readBackupOperation(client.CreateBackup(cmd.Context(), backupapi.CreateBackupRequest{DeploymentId: resourceID(cmd), Target: &args[0]}))
 			if err != nil {
 				return err
 			}
@@ -70,7 +70,7 @@ func newBackupCommand() *cobra.Command {
 					_, err = fmt.Fprintln(cmd.OutOrStdout(), *op.Artifact)
 					return err
 				case backupapi.Failed:
-					return fmt.Errorf("backup %s to %s failed", id, args[1])
+					return fmt.Errorf("backup %s to %s failed", id, args[0])
 				case backupapi.Initializing, backupapi.Progressing:
 				default:
 					return fmt.Errorf("unknown backup status %q", op.Status)

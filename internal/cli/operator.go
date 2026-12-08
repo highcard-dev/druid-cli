@@ -26,23 +26,25 @@ func registerOperatorCommands(root *cobra.Command) {
 	var address string
 	root.PersistentFlags().StringVar(&address, "operator-url", os.Getenv("DRUID_OPERATOR_URL"),
 		"Operator public runtime API base URL (or DRUID_OPERATOR_URL)")
+	deployment := resourceScope("deployment", "Manage a specific deployment")
+	deployment.AddCommand(newUpdateCommand(&address))
 
 	get := func(use, description string, request operatorGET) *cobra.Command {
 		return &cobra.Command{
-			Use:   use + " <deployment>",
+			Use:   use,
 			Short: description,
-			Args:  cobra.ExactArgs(1),
+			Args:  cobra.NoArgs,
 			RunE: func(cmd *cobra.Command, args []string) error {
-				client, err := newOperatorClient(address, args[0])
+				client, err := newOperatorClient(address, resourceID(cmd))
 				if err != nil {
 					return err
 				}
-				response, err := request(client, cmd.Context(), args[0])
+				response, err := request(client, cmd.Context(), resourceID(cmd))
 				return writeAPIJSON(cmd.OutOrStdout(), response, err)
 			},
 		}
 	}
-	root.AddCommand(
+	deployment.AddCommand(
 		get("health", "Show deployment runtime health", (*operatorapi.Client).GetHealth),
 		get("inspect", "Show the deployment's parsed Scroll", (*operatorapi.Client).GetScroll),
 		get("release", "Show the deployment's installed Scroll revision", (*operatorapi.Client).GetRelease),
@@ -52,16 +54,16 @@ func registerOperatorCommands(root *cobra.Command) {
 
 	var wait bool
 	run := &cobra.Command{
-		Use:   "run <deployment> <command>",
+		Use:   "run <command>",
 		Short: "Run a command declared by the deployment's Scroll",
-		Args:  cobra.ExactArgs(2),
+		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			client, err := newOperatorClient(address, args[0])
+			client, err := newOperatorClient(address, resourceID(cmd))
 			if err != nil {
 				return err
 			}
-			response, err := client.RunCommand(cmd.Context(), args[0], operatorapi.RunCommandInput{
-				Command: args[1],
+			response, err := client.RunCommand(cmd.Context(), resourceID(cmd), operatorapi.RunCommandInput{
+				Command: args[0],
 				Sync:    wait,
 			})
 			if err != nil {
@@ -72,38 +74,39 @@ func registerOperatorCommands(root *cobra.Command) {
 		},
 	}
 	run.Flags().BoolVar(&wait, "wait", false, "Wait for the command to finish")
-	root.AddCommand(run, newBackupCommand())
+	deployment.AddCommand(run, newBackupCommand())
 
 	console := &cobra.Command{Use: "console", Short: "Inspect deployment consoles"}
 	logs := &cobra.Command{
-		Use:   "logs <deployment> <console>",
+		Use:   "logs <console>",
 		Short: "Stream output from a deployment console",
-		Args:  cobra.ExactArgs(2),
+		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			client, err := newOperatorClient(address, args[0])
+			client, err := newOperatorClient(address, resourceID(cmd))
 			if err != nil {
 				return err
 			}
-			return streamConsole(cmd.Context(), cmd.OutOrStdout(), client, address, args[0], args[1])
+			return streamConsole(cmd.Context(), cmd.OutOrStdout(), client, address, resourceID(cmd), args[0])
 		},
 	}
 	console.AddCommand(get("list", "List deployment consoles", (*operatorapi.Client).GetConsoles), logs)
-	root.AddCommand(console)
+	deployment.AddCommand(console)
 
 	var build bool
-	deploymentUI := &cobra.Command{Use: "deployment-ui", Short: "Publish a deployment's UI from its cluster"}
-	publish := &cobra.Command{Use: "publish <deployment-id> <app-id>", Short: "Run the CLI publisher in the deployment", Args: cobra.ExactArgs(2), RunE: func(cmd *cobra.Command, args []string) error {
-		client, err := newOperatorClient(address, args[0])
+	deploymentUI := &cobra.Command{Use: "ui", Short: "Publish a deployment's UI from its cluster"}
+	publish := &cobra.Command{Use: "publish <app-id>", Short: "Run the CLI publisher in the deployment", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		client, err := newOperatorClient(address, resourceID(cmd))
 		if err != nil {
 			return err
 		}
-		response, err := client.PublishDeploymentApp(cmd.Context(), args[0], args[1], operatorapi.PublishDeploymentAppJSONRequestBody{WithBuild: &build})
+		response, err := client.PublishDeploymentApp(cmd.Context(), resourceID(cmd), args[0], operatorapi.PublishDeploymentAppJSONRequestBody{WithBuild: &build})
 		return writeAPIJSON(cmd.OutOrStdout(), response, err)
 	}}
 	publish.Flags().BoolVar(&build, "build", false, "Run the Scroll UI build command first")
 	deploymentUI.AddCommand(publish)
-	root.AddCommand(deploymentUI)
-
+	deployment.AddCommand(deploymentUI)
+	registerPlatformCommands(root, deployment)
+	root.AddCommand(deployment)
 }
 
 func newOperatorClient(address, deployment string) (*operatorapi.Client, error) {
