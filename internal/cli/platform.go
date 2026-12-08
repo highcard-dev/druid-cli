@@ -76,22 +76,11 @@ func newPlatformCommand() *cobra.Command {
 }
 
 func platformRequest(ctx context.Context, address, method, path string, body io.Reader) (*http.Response, error) {
-	if err := validateAuthURL(address); err != nil {
-		return nil, err
-	}
 	session, err := loginCredential()
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(address, "/")+path, body)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+session)
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	res, err := newAPIHTTPClient(2 * time.Minute).Do(req)
+	res, err := platformBearerRequest(ctx, address, session, method, path, body)
 	if err != nil {
 		return nil, err
 	}
@@ -100,4 +89,19 @@ func platformRequest(ctx context.Context, address, method, path string, body io.
 		return nil, err
 	}
 	return res, nil
+}
+
+func platformBearerRequest(ctx context.Context, address, token, method, path string, body io.Reader) (*http.Response, error) {
+	if err := validateAuthURL(address); err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(address, "/")+path, body)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	return newAPIHTTPClient(2 * time.Minute).Do(req)
 }
