@@ -155,7 +155,7 @@ func TestRegistryClientUsesMountedGrant(t *testing.T) {
 	}
 }
 
-func TestThirdPartyRobotLoginAndMountedGrantRotation(t *testing.T) {
+func TestThirdPartyRegistryCredentialsAndMountedGrantRotation(t *testing.T) {
 	const repository = "owner/scroll"
 	storage := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "" {
@@ -202,30 +202,17 @@ func TestThirdPartyRobotLoginAndMountedGrantRotation(t *testing.T) {
 	t.Setenv("DRUID_REGISTRY_TOKEN_FILE", "")
 	// Use an empty local key store so the configured robot is the only login.
 	t.Setenv("DRUID_CREDENTIAL_FILE", filepath.Join(t.TempDir(), "session"))
-	previousUser, previousHost, previousPassword := registryUser, registryHost, registryPassword
-	t.Cleanup(func() {
-		registryUser, registryHost, registryPassword = previousUser, previousHost, previousPassword
-		viper.Reset()
-	})
+	t.Cleanup(viper.Reset)
 	viper.Reset()
 	config := filepath.Join(t.TempDir(), "druid.yaml")
-	if err := os.WriteFile(config, []byte("{}"), 0600); err != nil {
+	if err := os.WriteFile(config, []byte("registries:\n  - host: "+host+"/owner\n    username: robot\n    password: secret\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	viper.SetConfigFile(config)
 	if err := viper.ReadInConfig(); err != nil {
 		t.Fatal(err)
 	}
-	registryHost, registryUser, registryPassword = "https://artifacts.druid.gg/owner", "robot", "secret"
-	if err := LoginCommand.RunE(LoginCommand, nil); err == nil || !strings.Contains(err.Error(), "use druid login") {
-		t.Fatalf("managed login must use Better Auth: %v", err)
-	}
-
-	registryHost = host + "/owner"
 	expected = "robot-ticket"
-	if err := LoginCommand.RunE(LoginCommand, nil); err != nil {
-		t.Fatal(err)
-	}
 	robot, err := registryClientFor("push").GetRepo(host + "/" + repository)
 	if err != nil {
 		t.Fatal(err)

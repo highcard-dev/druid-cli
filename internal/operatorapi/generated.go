@@ -37,6 +37,12 @@ type PublishDeploymentAppJSONBody struct {
 	WithBuild *bool `json:"with_build,omitempty"`
 }
 
+// RequestReleaseJSONBody defines parameters for RequestRelease.
+type RequestReleaseJSONBody struct {
+	Artifact                string `json:"artifact"`
+	ExpectedInstalledDigest string `json:"expected_installed_digest"`
+}
+
 // SetCommandRegistryGrantJSONBody defines parameters for SetCommandRegistryGrant.
 type SetCommandRegistryGrantJSONBody struct {
 	Registry string  `json:"registry"`
@@ -48,6 +54,9 @@ type PublishDeploymentAppJSONRequestBody PublishDeploymentAppJSONBody
 
 // RunCommandJSONRequestBody defines body for RunCommand for application/json ContentType.
 type RunCommandJSONRequestBody = RunCommandInput
+
+// RequestReleaseJSONRequestBody defines body for RequestRelease for application/json ContentType.
+type RequestReleaseJSONRequestBody RequestReleaseJSONBody
 
 // SetCommandRegistryGrantJSONRequestBody defines body for SetCommandRegistryGrant for application/json ContentType.
 type SetCommandRegistryGrantJSONRequestBody SetCommandRegistryGrantJSONBody
@@ -149,6 +158,11 @@ type ClientInterface interface {
 
 	// GetRelease request
 	GetRelease(ctx context.Context, id DeploymentID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RequestReleaseWithBody request with any body
+	RequestReleaseWithBody(ctx context.Context, id DeploymentID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	RequestRelease(ctx context.Context, id DeploymentID, body RequestReleaseJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetScroll request
 	GetScroll(ctx context.Context, id DeploymentID, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -263,6 +277,30 @@ func (c *Client) GetQueue(ctx context.Context, id DeploymentID, reqEditors ...Re
 
 func (c *Client) GetRelease(ctx context.Context, id DeploymentID, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetReleaseRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RequestReleaseWithBody(ctx context.Context, id DeploymentID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRequestReleaseRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RequestRelease(ctx context.Context, id DeploymentID, body RequestReleaseJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRequestReleaseRequest(c.Server, id, body)
 	if err != nil {
 		return nil, err
 	}
@@ -604,6 +642,53 @@ func NewGetReleaseRequest(server string, id DeploymentID) (*http.Request, error)
 	return req, nil
 }
 
+// NewRequestReleaseRequest calls the generic RequestRelease builder with application/json body
+func NewRequestReleaseRequest(server string, id DeploymentID, body RequestReleaseJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRequestReleaseRequestWithBody(server, id, "application/json", bodyReader)
+}
+
+// NewRequestReleaseRequestWithBody generates requests for RequestRelease with any type of body
+func NewRequestReleaseRequestWithBody(server string, id DeploymentID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "id", runtime.ParamLocationPath, id)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/%s/api/v1/release", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewGetScrollRequest generates requests for GetScroll
 func NewGetScrollRequest(server string, id DeploymentID) (*http.Request, error) {
 	var err error
@@ -835,6 +920,11 @@ type ClientWithResponsesInterface interface {
 	// GetReleaseWithResponse request
 	GetReleaseWithResponse(ctx context.Context, id DeploymentID, reqEditors ...RequestEditorFn) (*GetReleaseResponse, error)
 
+	// RequestReleaseWithBodyWithResponse request with any body
+	RequestReleaseWithBodyWithResponse(ctx context.Context, id DeploymentID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RequestReleaseResponse, error)
+
+	RequestReleaseWithResponse(ctx context.Context, id DeploymentID, body RequestReleaseJSONRequestBody, reqEditors ...RequestEditorFn) (*RequestReleaseResponse, error)
+
 	// GetScrollWithResponse request
 	GetScrollWithResponse(ctx context.Context, id DeploymentID, reqEditors ...RequestEditorFn) (*GetScrollResponse, error)
 
@@ -997,6 +1087,27 @@ func (r GetReleaseResponse) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r GetReleaseResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type RequestReleaseResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+}
+
+// Status returns HTTPResponse.Status
+func (r RequestReleaseResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RequestReleaseResponse) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -1168,6 +1279,23 @@ func (c *ClientWithResponses) GetReleaseWithResponse(ctx context.Context, id Dep
 		return nil, err
 	}
 	return ParseGetReleaseResponse(rsp)
+}
+
+// RequestReleaseWithBodyWithResponse request with arbitrary body returning *RequestReleaseResponse
+func (c *ClientWithResponses) RequestReleaseWithBodyWithResponse(ctx context.Context, id DeploymentID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RequestReleaseResponse, error) {
+	rsp, err := c.RequestReleaseWithBody(ctx, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRequestReleaseResponse(rsp)
+}
+
+func (c *ClientWithResponses) RequestReleaseWithResponse(ctx context.Context, id DeploymentID, body RequestReleaseJSONRequestBody, reqEditors ...RequestEditorFn) (*RequestReleaseResponse, error) {
+	rsp, err := c.RequestRelease(ctx, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRequestReleaseResponse(rsp)
 }
 
 // GetScrollWithResponse request returning *GetScrollResponse
@@ -1381,6 +1509,22 @@ func ParseGetReleaseResponse(rsp *http.Response) (*GetReleaseResponse, error) {
 		}
 		response.JSON200 = &dest
 
+	}
+
+	return response, nil
+}
+
+// ParseRequestReleaseResponse parses an HTTP response from a RequestReleaseWithResponse call
+func ParseRequestReleaseResponse(rsp *http.Response) (*RequestReleaseResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RequestReleaseResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
 	}
 
 	return response, nil

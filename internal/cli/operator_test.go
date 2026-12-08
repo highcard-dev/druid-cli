@@ -46,17 +46,16 @@ func TestOperatorCommandsUsePublicDeploymentRoutes(t *testing.T) {
 		registerOperatorCommands(root)
 		root.SetOut(&stdout)
 		root.SetErr(&stdout)
-		root.SetArgs(append([]string{"--operator-url", operator.URL + "/operator"}, args...))
-		err := root.ExecuteContext(t.Context())
+		err := executeScoped(t.Context(), root, append([]string{"--operator-url", operator.URL + "/operator"}, args...))
 		return stdout.String(), err
 	}
-	if out, err := execute("release", "game"); err != nil || out != "{\n  \"digest\": \"sha256:fixture\"\n}\n" {
+	if out, err := execute("deployment", "game", "release"); err != nil || out != "{\n  \"digest\": \"sha256:fixture\"\n}\n" {
 		t.Fatalf("release output %q, %v", out, err)
 	}
-	if _, err := execute("run", "game", "backup-assets", "--wait"); err != nil {
+	if _, err := execute("deployment", "game", "run", "backup-assets", "--wait"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := execute("release", "../escape"); err == nil {
+	if _, err := execute("deployment", "../escape", "release"); err == nil {
 		t.Fatal("invalid deployment ID was accepted")
 	}
 	callsMu.Lock()

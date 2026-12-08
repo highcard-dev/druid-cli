@@ -13,12 +13,14 @@ import (
 func registerPublicUICommands(root *cobra.Command) {
 	var address, name, description, deployment string
 	var visible bool
-	app := &cobra.Command{Use: "app", Short: "Create, publish and discover Druid Apps"}
+	app := resourceScope("app", "Manage a specific Druid App")
+	apps := &cobra.Command{Use: "apps", Short: "Create, list and discover Druid Apps"}
 	baseURL := os.Getenv("DRUID_API_URL")
 	if baseURL == "" {
 		baseURL = platformURL() + "/core"
 	}
 	app.PersistentFlags().StringVar(&address, "api-url", baseURL, "Core API base URL")
+	apps.PersistentFlags().StringVar(&address, "api-url", baseURL, "Core API base URL")
 	apiCommand := func(use, description string, argc int, authenticated bool, run func(*publishapi.Client, *cobra.Command, []string) (*http.Response, error)) *cobra.Command {
 		return &cobra.Command{Use: use, Short: description, Args: cobra.ExactArgs(argc), RunE: func(cmd *cobra.Command, args []string) error {
 			if err := validateHTTPURL(address); err != nil {
@@ -58,23 +60,22 @@ func registerPublicUICommands(root *cobra.Command) {
 	create.Flags().StringVar(&description, "description", "", "App description")
 	create.Flags().StringVar(&deployment, "deployment", "", "Linked deployment ID")
 	create.Flags().BoolVar(&visible, "public", false, "List the published App in Explore")
-	app.AddCommand(create, newPublishCommand(),
+	apps.AddCommand(create,
 		apiCommand("list", "List your Apps", 0, true, func(c *publishapi.Client, cmd *cobra.Command, _ []string) (*http.Response, error) {
 			return c.ListMyApps(cmd.Context())
 		}),
 		apiCommand("explore", "List published public Apps", 0, false, func(c *publishapi.Client, cmd *cobra.Command, _ []string) (*http.Response, error) {
 			return c.ExploreApps(cmd.Context())
+		}))
+	app.AddCommand(newPublishCommand(),
+		apiCommand("show", "Show an App and its active bundle", 0, true, func(c *publishapi.Client, cmd *cobra.Command, _ []string) (*http.Response, error) {
+			return c.GetApp(cmd.Context(), resourceID(cmd))
 		}),
-		apiCommand("show <app-id>", "Show an App and its active bundle", 1, true, func(c *publishapi.Client, cmd *cobra.Command, args []string) (*http.Response, error) {
-			return c.GetApp(cmd.Context(), args[0])
-		}),
-		apiCommand("visibility <app-id> <public|private>", "Change an App's visibility", 2, true, func(c *publishapi.Client, cmd *cobra.Command, args []string) (*http.Response, error) {
-			if args[1] != "public" && args[1] != "private" {
+		apiCommand("visibility <public|private>", "Change an App's visibility", 1, true, func(c *publishapi.Client, cmd *cobra.Command, args []string) (*http.Response, error) {
+			if args[0] != "public" && args[0] != "private" {
 				return nil, errors.New("visibility must be public or private")
 			}
-			return c.UpdateAppVisibility(cmd.Context(), args[0], publishapi.AppVisibility{Public: args[1] == "public"})
+			return c.UpdateAppVisibility(cmd.Context(), resourceID(cmd), publishapi.AppVisibility{Public: args[0] == "public"})
 		}))
-	publish := newPublishCommand()
-	publish.Flags().String("api-url", baseURL, "Core API base URL")
-	root.AddCommand(app, publish)
+	root.AddCommand(app, apps)
 }

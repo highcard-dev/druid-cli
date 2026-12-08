@@ -1,46 +1,39 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
-	"net/http"
-	"net/url"
 	"regexp"
 	"strings"
 	"time"
 
+	"github.com/highcard-dev/druid-cli/internal/operatorapi"
 	"github.com/spf13/cobra"
 )
 
 var pinnedUpdateArtifact = regexp.MustCompile(`^[^@\s]+@sha256:[a-f0-9]{64}$`)
 
-func newUpdateCommand() *cobra.Command {
-	address := platformURL()
-	cmd := &cobra.Command{
-		Use:   "update <deployment> <repository@sha256:digest>",
+func newUpdateCommand(address *string) *cobra.Command {
+	return &cobra.Command{
+		Use:   "update <repository@sha256:digest>",
 		Short: "Install an exact Scroll revision on an owned Druid deployment",
-		Args:  cobra.ExactArgs(2),
+		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			id, artifact := args[0], args[1]
-			if id == "" || id == "." || id == ".." || url.PathEscape(id) != id {
-				return fmt.Errorf("expected a deployment ID")
-			}
+			id, artifact := resourceID(cmd), args[0]
 			if !pinnedUpdateArtifact.MatchString(artifact) {
 				return fmt.Errorf("expected an artifact pinned to a SHA-256 digest")
 			}
-			token, err := druidBearerToken()
+			client, err := newOperatorClient(*address, id)
 			if err != nil {
 				return err
 			}
 			ctx, cancel := context.WithTimeout(cmd.Context(), 15*time.Minute)
 			defer cancel()
 
-			path := "/core/v1/deployments/" + id
 			want := strings.SplitN(artifact, "@", 2)[1]
-			installed, err := installedUpdateDigest(ctx, address, token, path+"/release")
+			installed, err := installedUpdateDigest(ctx, client, id)
 			if err != nil {
 				return err
 			}
@@ -49,11 +42,9 @@ func newUpdateCommand() *cobra.Command {
 				return err
 			}
 
-			body, err := json.Marshal(map[string]string{"artifact": artifact, "installedDigest": installed})
-			if err != nil {
-				return err
-			}
-			res, err := platformBearerRequest(ctx, address, token, http.MethodPost, path+"/updates/apply", bytes.NewReader(body))
+			res, err := client.RequestRelease(ctx, id, operatorapi.RequestReleaseJSONRequestBody{
+				Artifact: artifact, ExpectedInstalledDigest: installed,
+			})
 			if err != nil {
 				return fmt.Errorf("request update: %w", err)
 			}
@@ -66,7 +57,7 @@ func newUpdateCommand() *cobra.Command {
 			ticker := time.NewTicker(2 * time.Second)
 			defer ticker.Stop()
 			for {
-				installed, err = installedUpdateDigest(ctx, address, token, path+"/release")
+				installed, err = installedUpdateDigest(ctx, client, id)
 				if err == nil && installed == want {
 					_, err = fmt.Fprintln(cmd.OutOrStdout(), artifact)
 					return err
@@ -79,12 +70,10 @@ func newUpdateCommand() *cobra.Command {
 			}
 		},
 	}
-	cmd.Flags().StringVar(&address, "platform-url", address, "Druid platform gateway URL")
-	return cmd
 }
 
-func installedUpdateDigest(ctx context.Context, address, token, path string) (string, error) {
-	res, err := platformBearerRequest(ctx, address, token, http.MethodGet, path, nil)
+func installedUpdateDigest(ctx context.Context, client *operatorapi.Client, id string) (string, error) {
+	res, err := client.GetRelease(ctx, id)
 	if err != nil {
 		return "", fmt.Errorf("read installed release: %w", err)
 	}

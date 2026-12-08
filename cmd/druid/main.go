@@ -14,7 +14,7 @@ func main() {
 	logger.Log(logger.WithStructuredLogging())
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := clientcli.RootCmd.ExecuteContext(ctx); err != nil {
+	if err := clientcli.Execute(ctx, os.Args[1:]); err != nil {
 		os.Exit(23)
 	}
 }
