@@ -32,7 +32,6 @@ type AppView struct {
 	Name          string             `json:"name"`
 	OwnerId       openapi_types.UUID `json:"ownerId"`
 	Public        bool               `json:"public"`
-	ScrollDigest  *string            `json:"scrollDigest,omitempty"`
 	WasmUrl       *string            `json:"wasmUrl,omitempty"`
 }
 
@@ -51,8 +50,11 @@ type CreateAppInput struct {
 
 // DeclareUiBundleInput defines model for DeclareUiBundleInput.
 type DeclareUiBundleInput struct {
-	// ScrollRef Owned private Scroll OCI reference pinned by digest
-	ScrollRef string `json:"scrollRef"`
+	// Assets Relative paths to additional bundle files
+	Assets []string `json:"assets"`
+
+	// WasmPath Relative path to the WASM entry point
+	WasmPath string `json:"wasmPath"`
 }
 
 // DeclaredUiBundle defines model for DeclaredUiBundle.

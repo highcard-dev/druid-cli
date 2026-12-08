@@ -12,21 +12,17 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/highcard-dev/druid-cli/internal/core/domain"
 	"github.com/highcard-dev/druid-cli/internal/publishapi"
-	"github.com/highcard-dev/druid-cli/internal/utils"
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v2"
 )
 
-var pinnedScrollDigest = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
-
 func newPublishCommand() *cobra.Command {
-	var release, scrollPath, bundleRoot string
+	var scrollPath, bundleRoot string
 	cmd := &cobra.Command{Use: "publish", Short: "Publish the bundle declared by a Scroll", Args: cobra.NoArgs, SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			apiURL, err := cmd.Flags().GetString("api-url")
@@ -37,25 +33,19 @@ func newPublishCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			wasm, err := publishScrollUI(cmd.Context(), apiURL, token, resourceID(cmd), release, scrollPath, bundleRoot)
+			wasm, err := publishScrollUI(cmd.Context(), apiURL, token, resourceID(cmd), scrollPath, bundleRoot)
 			if err != nil {
 				return err
 			}
 			_, err = fmt.Fprintln(cmd.OutOrStdout(), wasm)
 			return err
 		}}
-	cmd.Flags().StringVar(&release, "release", os.Getenv("DRUID_SCROLL_RELEASE"), "Pinned Scroll OCI reference")
 	cmd.Flags().StringVar(&scrollPath, "scroll", "scroll.yaml", "Scroll file")
 	cmd.Flags().StringVar(&bundleRoot, "bundle-root", "", "Directory containing built bundle files")
 	return cmd
 }
 
-func publishScrollUI(ctx context.Context, apiURL, token, appID, release, scrollPath, bundleRoot string) (string, error) {
-	repository, digest, kind := utils.ParseArtifactRef(release)
-	if kind != utils.ArtifactRefKindDigest || !pinnedScrollDigest.MatchString(digest) ||
-		strings.Count(repository, "/") != 2 || strings.Contains(repository, "@") {
-		return "", errors.New("set --release to an owned Scroll reference in the form registry/owner/slug@sha256:<digest>")
-	}
+func publishScrollUI(ctx context.Context, apiURL, token, appID, scrollPath, bundleRoot string) (string, error) {
 	if err := validateHTTPURL(apiURL); err != nil {
 		return "", fmt.Errorf("set --api-url or DRUID_API_URL: %w", err)
 	}
@@ -112,7 +102,10 @@ func publishScrollUI(ctx context.Context, apiURL, token, appID, release, scrollP
 	if err != nil {
 		return "", err
 	}
-	draft, err := core.DeclareAppBundleWithResponse(ctx, appID, publishapi.DeclareUiBundleInput{ScrollRef: release})
+	draft, err := core.DeclareAppBundleWithResponse(ctx, appID, publishapi.DeclareUiBundleInput{
+		WasmPath: scroll.UI.WASM,
+		Assets:   append([]string{}, scroll.UI.Assets...),
+	})
 	if err != nil {
 		return "", fmt.Errorf("declare UI bundle: %w", err)
 	}
@@ -158,11 +151,11 @@ func checkBundleFiles(root *os.Root, paths []string) (map[string]struct{}, error
 
 func uploadBundle(ctx context.Context, client *http.Client, root *os.Root, files map[string]struct{}, uploads []publishapi.UiBundleUpload) error {
 	if len(uploads) != len(files) {
-		return errors.New("local Scroll files differ from the pinned release")
+		return errors.New("upload paths differ from the declared bundle")
 	}
 	for _, upload := range uploads {
 		if _, ok := files[upload.Path]; !ok {
-			return errors.New("local Scroll files differ from the pinned release")
+			return errors.New("upload paths differ from the declared bundle")
 		}
 		delete(files, upload.Path)
 		if err := validateHTTPURL(upload.PutUrl); err != nil {

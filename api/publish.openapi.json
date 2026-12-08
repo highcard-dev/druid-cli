@@ -339,9 +339,6 @@
             "type": "string",
             "nullable": true
           },
-          "scrollDigest": {
-            "type": "string"
-          },
           "wasmUrl": {
             "type": "string"
           },
@@ -392,13 +389,22 @@
       "DeclareUiBundleInput": {
         "type": "object",
         "properties": {
-          "scrollRef": {
+          "wasmPath": {
             "type": "string",
-            "description": "Owned private Scroll OCI reference pinned by digest"
+            "description": "Relative path to the WASM entry point"
+          },
+          "assets": {
+            "maxItems": 63,
+            "description": "Relative paths to additional bundle files",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
-          "scrollRef"
+          "wasmPath",
+          "assets"
         ]
       },
       "UiBundleUpload": {
