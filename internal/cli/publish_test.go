@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -17,33 +18,53 @@ import (
 func TestPublishUsesLocalScrollAndUploadsBeforeFinalize(t *testing.T) {
 	const version = "a1111111-1111-4111-8111-111111111111"
 	const wasm = "public/game.wasm"
+	const imageID = "a0000000-0000-4000-8000-000000000001"
+	const appearance = "  appearance:\n    accentColor: \"#123456\"\n    icon: public/icon.png\n    wallpaper: public/wall.png\n"
 	const asset = "public/assets/game icon.png"
 	for _, test := range []struct {
-		name      string
-		asset     string
-		volume    bool
-		putStatus int
-		want      []string
-		wantError string
+		name           string
+		asset          string
+		volume         bool
+		putStatus      int
+		want           []string
+		wantError      string
+		appearance     string
+		deployment     bool
+		imageStatus    int
+		wantAppearance map[string]string
 	}{
 		{name: "success", asset: asset, putStatus: 200, want: []string{"declare", "game.wasm", "game icon.png", "finalize"}},
 		{name: "named volume", asset: asset, volume: true, putStatus: 200, want: []string{"declare", "game.wasm", "game icon.png", "finalize"}},
 		{name: "mismatched upload paths", asset: "unexpected.png", want: []string{"declare"}, wantError: "differ"},
 		{name: "storage failure", asset: asset, putStatus: 503, want: []string{"declare", "game.wasm"}, wantError: "503"},
+		{name: "owner appearance", asset: asset, volume: true, putStatus: 200, appearance: appearance, imageStatus: 201,
+			want:           []string{"icon", "wallpaper", "declare", "game.wasm", "game icon.png", "finalize"},
+			wantAppearance: map[string]string{"accentColor": "#123456", "iconUploadId": imageID, "wallpaperUploadId": imageID}},
+		{name: "color preserves existing images", asset: asset, putStatus: 200, appearance: "  appearance:\n    accentColor: '#123456'\n",
+			want: []string{"declare", "game.wasm", "game icon.png", "finalize"}, wantAppearance: map[string]string{"accentColor": "#123456"}},
+		{name: "deployment skips appearance", asset: asset, putStatus: 200, appearance: appearance, deployment: true,
+			want: []string{"declare", "game.wasm", "game icon.png", "finalize"}},
+		{name: "appearance upload fails", asset: asset, appearance: appearance, imageStatus: 400,
+			want: []string{"icon"}, wantError: "ui.appearance.icon"},
+		{name: "appearance paths stay inside the Scroll", asset: asset, appearance: "  appearance:\n    icon: ../outside.png\n",
+			wantError: "relative PNG path"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			dir := t.TempDir()
 			scrollPath := filepath.Join(dir, "scroll.yaml")
 			ui := "ui:\n  wasm: " + wasm + "\n  assets: [" + asset + "]\n"
+			ui += test.appearance
 			bundleRoot := ""
 			if test.volume {
 				ui += "  volume: app\n"
 				bundleRoot = "data/app"
 			}
 			for name, contents := range map[string]string{
-				"scroll.yaml":                    ui,
-				filepath.Join(bundleRoot, wasm):  "wasm bytes",
-				filepath.Join(bundleRoot, asset): "asset bytes",
+				"scroll.yaml":                                ui,
+				filepath.Join(bundleRoot, wasm):              "wasm bytes",
+				filepath.Join(bundleRoot, asset):             "asset bytes",
+				filepath.Join(bundleRoot, "public/icon.png"): "icon",
+				filepath.Join(bundleRoot, "public/wall.png"): "wallpaper",
 			} {
 				local := filepath.Join(dir, filepath.FromSlash(name))
 				if err := os.MkdirAll(filepath.Dir(local), 0755); err != nil {
@@ -53,12 +74,27 @@ func TestPublishUsesLocalScrollAndUploadsBeforeFinalize(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			token := "fixture"
+			if test.deployment {
+				token = "fixture." + base64.RawURLEncoding.EncodeToString([]byte(`{"actor":"deployment","aud":"druid:app-publish"}`)) + ".signature"
+			}
 			var calls []string
 			gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
+				case "/core/v1/apps/game/appearance/icon", "/core/v1/apps/game/appearance/wallpaper":
+					kind := filepath.Base(r.URL.Path)
+					calls = append(calls, kind)
+					body, err := io.ReadAll(r.Body)
+					if r.Method != http.MethodPost || r.Header.Get("Authorization") != "Bearer "+token ||
+						r.Header.Get("Content-Type") != "image/png" || err != nil || string(body) != kind {
+						t.Errorf("invalid appearance upload for %s", kind)
+					}
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(test.imageStatus)
+					_ = json.NewEncoder(w).Encode(map[string]string{"uploadId": imageID})
 				case "/core/v1/apps/game/bundles":
 					calls = append(calls, "declare")
-					if r.Method != http.MethodPost || r.Header.Get("Authorization") != "Bearer fixture" {
+					if r.Method != http.MethodPost || r.Header.Get("Authorization") != "Bearer "+token {
 						t.Error("invalid declaration request")
 					}
 					var request publishapi.DeclareUiBundleInput
@@ -91,8 +127,22 @@ func TestPublishUsesLocalScrollAndUploadsBeforeFinalize(t *testing.T) {
 					w.WriteHeader(test.putStatus)
 				case "/core/v1/apps/game/bundles/" + version + "/publish":
 					calls = append(calls, "finalize")
-					if r.Method != http.MethodPut || r.Header.Get("Authorization") != "Bearer fixture" {
+					if r.Method != http.MethodPut || r.Header.Get("Authorization") != "Bearer "+token {
 						t.Error("invalid finalize request")
+					}
+					body, err := io.ReadAll(r.Body)
+					if err != nil {
+						t.Error(err)
+					}
+					if test.wantAppearance == nil {
+						if len(body) != 0 {
+							t.Errorf("unexpected finalize body %s", body)
+						}
+					} else {
+						var got map[string]string
+						if err := json.Unmarshal(body, &got); err != nil || !reflect.DeepEqual(got, test.wantAppearance) {
+							t.Errorf("got finalize body %s, expected %v, %v", body, test.wantAppearance, err)
+						}
 					}
 					w.Header().Set("Content-Type", "application/json")
 					_, _ = io.WriteString(w, `{"wasmUrl":"https://assets.example/game.wasm"}`)
@@ -103,7 +153,7 @@ func TestPublishUsesLocalScrollAndUploadsBeforeFinalize(t *testing.T) {
 			}))
 			defer gateway.Close()
 
-			got, err := publishScrollUI(t.Context(), gateway.URL+"/core", "fixture", "game", scrollPath, "")
+			got, err := publishScrollUI(t.Context(), gateway.URL+"/core", token, "game", scrollPath, "")
 			if test.wantError != "" {
 				if err == nil || !strings.Contains(err.Error(), test.wantError) {
 					t.Fatalf("got %v, expected %q", err, test.wantError)

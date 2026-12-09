@@ -59,7 +59,11 @@ Declare the built files in your local Scroll.
 ```yaml
 ui:
   wasm: dist/game.wasm
-  assets: [dist/icon.png]
+  assets: [dist/help.png]
+  appearance:
+    accentColor: "#4A90E2"
+    icon: branding/icon.png
+    wallpaper: branding/wallpaper.png
 ```
 
 ```sh
@@ -69,7 +73,12 @@ druid app "$app" visibility private
 ```
 
 `druid apps list` shows your Apps. `druid apps explore` lists public Apps with a live bundle.
-The same publisher runs inside Kubernetes with a deployment credential mounted at `DRUID_TOKEN_FILE`.
+All appearance fields are optional. Omitted values preserve the App's appearance.
+PNG paths resolve from the UI root, including `ui.volume` or `--bundle-root`.
+Use a square 64–512 px icon up to 1 MiB and a landscape wallpaper up to 3840×2160
+and 8 MiB. An owner publish uploads those images through Core as App metadata.
+The same publisher runs inside Kubernetes with a deployment credential mounted at
+`DRUID_TOKEN_FILE`, which publishes the bundle without changing the App appearance.
 
 ## API generation
 
