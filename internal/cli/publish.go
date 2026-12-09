@@ -2,6 +2,8 @@ package cli
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -102,6 +104,13 @@ func publishScrollUI(ctx context.Context, apiURL, token, appID, scrollPath, bund
 	if err != nil {
 		return "", err
 	}
+	var appearance *publishapi.AppAppearanceInput
+	if scroll.UI.Appearance != nil && !isDeploymentPublisher(token) {
+		appearance, err = uploadAppAppearance(ctx, core, appID, root, *scroll.UI.Appearance)
+		if err != nil {
+			return "", err
+		}
+	}
 	draft, err := core.DeclareAppBundleWithResponse(ctx, appID, publishapi.DeclareUiBundleInput{
 		WasmPath: scroll.UI.WASM,
 		Assets:   append([]string{}, scroll.UI.Assets...),
@@ -116,7 +125,12 @@ func publishScrollUI(ctx context.Context, apiURL, token, appID, scrollPath, bund
 		return "", err
 	}
 
-	published, err := core.PublishAppBundleWithResponse(ctx, appID, draft.JSON201.BundleVersion.String())
+	var published *publishapi.PublishAppBundleResponse
+	if appearance == nil {
+		published, err = core.PublishAppBundleWithBodyWithResponse(ctx, appID, draft.JSON201.BundleVersion.String(), "", nil)
+	} else {
+		published, err = core.PublishAppBundleWithResponse(ctx, appID, draft.JSON201.BundleVersion.String(), *appearance)
+	}
 	if err != nil {
 		return "", fmt.Errorf("finalize UI bundle: %w", err)
 	}
@@ -127,6 +141,80 @@ func publishScrollUI(ctx context.Context, apiURL, token, appID, scrollPath, bund
 		return "", errors.New("Core returned an unpublished revision")
 	}
 	return *published.JSON200.WasmUrl, nil
+}
+
+// This only selects the client flow. Core verifies the signature and authorizes every request.
+func isDeploymentPublisher(token string) bool {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return false
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return false
+	}
+	var claims struct {
+		Actor string `json:"actor"`
+		Aud   string `json:"aud"`
+	}
+	return json.Unmarshal(payload, &claims) == nil && claims.Actor == "deployment" && claims.Aud == "druid:app-publish"
+}
+
+func uploadAppAppearance(ctx context.Context, core *publishapi.ClientWithResponses, appID string, root *os.Root, appearance domain.UIAppearance) (*publishapi.AppAppearanceInput, error) {
+	if appearance == (domain.UIAppearance{}) {
+		return nil, nil
+	}
+	if err := appearance.Validate(); err != nil {
+		return nil, err
+	}
+	input := &publishapi.AppAppearanceInput{}
+	if appearance.AccentColor != "" {
+		input.AccentColor = &appearance.AccentColor
+	}
+	for _, image := range []struct {
+		kind  publishapi.UploadAppAppearanceImageParamsKind
+		file  string
+		limit int64
+		set   func(publishapi.AppImageUpload)
+	}{
+		{publishapi.Icon, appearance.Icon, 1 << 20, func(result publishapi.AppImageUpload) { input.IconUploadId = &result.UploadId }},
+		{publishapi.Wallpaper, appearance.Wallpaper, 8 << 20, func(result publishapi.AppImageUpload) { input.WallpaperUploadId = &result.UploadId }},
+	} {
+		if image.file == "" {
+			continue
+		}
+		result, err := uploadAppearanceImage(ctx, core, appID, root, image.kind, image.file, image.limit)
+		if err != nil {
+			return nil, fmt.Errorf("upload ui.appearance.%s %q: %w", image.kind, image.file, err)
+		}
+		image.set(result)
+	}
+	return input, nil
+}
+
+func uploadAppearanceImage(ctx context.Context, core *publishapi.ClientWithResponses, appID string, root *os.Root, kind publishapi.UploadAppAppearanceImageParamsKind, path string, limit int64) (publishapi.AppImageUpload, error) {
+	fileName := filepath.FromSlash(path)
+	info, err := root.Stat(fileName)
+	if err != nil {
+		return publishapi.AppImageUpload{}, err
+	}
+	if !info.Mode().IsRegular() || info.Size() == 0 || info.Size() > limit {
+		return publishapi.AppImageUpload{}, fmt.Errorf("expected a regular PNG file up to %d MiB", limit>>20)
+	}
+	file, err := root.Open(fileName)
+	if err != nil {
+		return publishapi.AppImageUpload{}, err
+	}
+	defer file.Close()
+
+	response, err := core.UploadAppAppearanceImageWithBodyWithResponse(ctx, appID, kind, "image/png", io.LimitReader(file, limit+1))
+	if err != nil {
+		return publishapi.AppImageUpload{}, err
+	}
+	if response.JSON201 == nil {
+		return publishapi.AppImageUpload{}, fmt.Errorf("Core returned %s", response.Status())
+	}
+	return *response.JSON201, nil
 }
 
 func checkBundleFiles(root *os.Root, paths []string) (map[string]struct{}, error) {

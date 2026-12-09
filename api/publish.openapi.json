@@ -121,6 +121,33 @@
           "core"
         ]
       },
+      "delete": {
+        "operationId": "deleteApp",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": [
+          "core"
+        ]
+      },
       "patch": {
         "operationId": "updateAppVisibility",
         "parameters": [
@@ -138,7 +165,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AppVisibility"
+                "$ref": "#/components/schemas/EditAppInput"
               }
             }
           }
@@ -182,6 +209,65 @@
         "responses": {
           "204": {
             "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/apps/{id}/appearance/{kind}": {
+      "post": {
+        "operationId": "uploadAppAppearanceImage",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "icon",
+                "wallpaper"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppImageUpload"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -262,6 +348,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppAppearanceInput"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "",
@@ -329,15 +425,27 @@
             "type": "boolean"
           },
           "forcePrivate": {
-            "type": "boolean"
+            "type": "boolean",
+            "deprecated": true
           },
           "deploymentId": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "x-omitempty": true
           },
           "bundleVersion": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "x-omitempty": true
+          },
+          "accentColor": {
+            "type": "string"
+          },
+          "iconUrl": {
+            "type": "string"
+          },
+          "wallpaperUrl": {
+            "type": "string"
           },
           "wasmUrl": {
             "type": "string"
@@ -375,15 +483,42 @@
           }
         }
       },
-      "AppVisibility": {
+      "EditAppInput": {
         "type": "object",
         "properties": {
+          "accentColor": {
+            "type": "string",
+            "nullable": true,
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "x-omitempty": true
+          },
+          "iconUploadId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "x-omitempty": true
+          },
+          "wallpaperUploadId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "x-omitempty": true
+          },
           "public": {
             "type": "boolean"
           }
+        }
+      },
+      "AppImageUpload": {
+        "type": "object",
+        "properties": {
+          "uploadId": {
+            "type": "string",
+            "format": "uuid"
+          }
         },
         "required": [
-          "public"
+          "uploadId"
         ]
       },
       "DeclareUiBundleInput": {
@@ -445,6 +580,29 @@
           "expiresIn",
           "uploads"
         ]
+      },
+      "AppAppearanceInput": {
+        "type": "object",
+        "properties": {
+          "accentColor": {
+            "type": "string",
+            "nullable": true,
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "x-omitempty": true
+          },
+          "iconUploadId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "x-omitempty": true
+          },
+          "wallpaperUploadId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "x-omitempty": true
+          }
+        }
       }
     }
   }

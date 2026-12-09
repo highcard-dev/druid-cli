@@ -75,7 +75,8 @@ func registerPublicUICommands(root *cobra.Command) {
 			if args[0] != "public" && args[0] != "private" {
 				return nil, errors.New("visibility must be public or private")
 			}
-			return c.UpdateAppVisibility(cmd.Context(), resourceID(cmd), publishapi.AppVisibility{Public: args[0] == "public"})
+			visible := args[0] == "public"
+			return c.UpdateAppVisibility(cmd.Context(), resourceID(cmd), publishapi.EditAppInput{Public: &visible})
 		}))
 	root.AddCommand(app, apps)
 }

@@ -81,10 +81,35 @@ func ValidVolumeName(name string) bool {
 }
 
 type UIPackageDeclaration struct {
-	Volume       string   `yaml:"volume,omitempty" json:"volume,omitempty"`
-	BuildCommand string   `yaml:"buildcommand,omitempty" json:"buildcommand,omitempty"`
-	WASM         string   `yaml:"wasm" json:"wasm"`
-	Assets       []string `yaml:"assets,omitempty" json:"assets,omitempty"`
+	Volume       string        `yaml:"volume,omitempty" json:"volume,omitempty"`
+	BuildCommand string        `yaml:"buildcommand,omitempty" json:"buildcommand,omitempty"`
+	WASM         string        `yaml:"wasm" json:"wasm"`
+	Assets       []string      `yaml:"assets,omitempty" json:"assets,omitempty"`
+	Appearance   *UIAppearance `yaml:"appearance,omitempty" json:"appearance,omitempty"`
+}
+
+// UIAppearance is App-level branding applied by an owner when publishing a bundle.
+type UIAppearance struct {
+	AccentColor string `yaml:"accentColor,omitempty" json:"accentColor,omitempty"`
+	Icon        string `yaml:"icon,omitempty" json:"icon,omitempty"`
+	Wallpaper   string `yaml:"wallpaper,omitempty" json:"wallpaper,omitempty"`
+}
+
+var accentColorPattern = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+
+func (appearance UIAppearance) Validate() error {
+	if appearance.AccentColor != "" && !accentColorPattern.MatchString(appearance.AccentColor) {
+		return fmt.Errorf("ui.appearance.accentColor must be a six-digit hex color")
+	}
+	for _, image := range []struct{ field, file string }{
+		{"icon", appearance.Icon}, {"wallpaper", appearance.Wallpaper},
+	} {
+		if image.file != "" && (!fs.ValidPath(image.file) || strings.ContainsRune(image.file, '\\') ||
+			!strings.EqualFold(path.Ext(image.file), ".png")) {
+			return fmt.Errorf("ui.appearance.%s must be a relative PNG path", image.field)
+		}
+	}
+	return nil
 }
 
 // Legacy pairs cannot be interpreted as self-contained UI artifacts.
@@ -348,6 +373,11 @@ func (sc *Scroll) Validate(strict bool) error {
 		}
 		if path.Ext(ui.WASM) != ".wasm" {
 			return fmt.Errorf("ui.wasm must point to a WASM entry point")
+		}
+		if ui.Appearance != nil {
+			if err := ui.Appearance.Validate(); err != nil {
+				return err
+			}
 		}
 		seen := map[string]bool{}
 		for _, name := range append([]string{ui.WASM}, ui.Assets...) {
