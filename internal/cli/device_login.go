@@ -115,8 +115,7 @@ func newDeviceLoginCommand() *cobra.Command {
 			if err = saveLoginCredential(key); err != nil {
 				return err
 			}
-			fmt.Fprintln(cmd.OutOrStdout(), "Signed in to Druid.")
-			return nil
+			return successResult(cmd, "Signed in to Druid", map[string]any{"signedIn": true})
 		}
 		challenge, err := callAuth(cmd.Context(), "/device/code", "", map[string]string{"client_id": "druid-cli"})
 		if err != nil {
@@ -128,7 +127,17 @@ func newDeviceLoginCommand() *cobra.Command {
 		if err = validateAuthURL(challenge.Verify); err != nil {
 			return err
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "Open %s and confirm code %s\n", challenge.Verify, challenge.UserCode)
+		out := cmd.OutOrStdout()
+		if outputFormat(cmd) == "json" {
+			out = cmd.ErrOrStderr()
+		}
+		if isTerminal(out) && outputFormat(cmd) != "json" {
+			style := styledOutput(out)
+			style.heading("→", "36", "Approve Druid sign-in", "")
+			fmt.Fprintf(style, "\n     Open  %s\n     Code  %s\n\n", terminalText(challenge.Verify), style.paint("1;36", terminalText(challenge.UserCode)))
+		} else {
+			fmt.Fprintf(out, "Open %s and confirm code %s\n", terminalText(challenge.Verify), terminalText(challenge.UserCode))
+		}
 		var browser *exec.Cmd
 		switch runtime.GOOS {
 		case "darwin":
@@ -170,8 +179,7 @@ func newDeviceLoginCommand() *cobra.Command {
 			if err = saveLoginCredential(response.Session); err != nil {
 				return fmt.Errorf("save session in system credential store: %w", err)
 			}
-			fmt.Fprintln(cmd.OutOrStdout(), "Signed in to Druid.")
-			return nil
+			return successResult(cmd, "Signed in to Druid", map[string]any{"signedIn": true})
 		}
 	}}
 	cmd.Flags().BoolVar(&apiKeyStdin, "api-key-stdin", false, "Read your Druid API key from standard input")

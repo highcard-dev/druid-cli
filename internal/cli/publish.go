@@ -33,12 +33,12 @@ func newPublishCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			showProgress(cmd, "Publishing UI bundle", resourceID(cmd))
 			wasm, err := publishScrollUI(cmd.Context(), apiURL, token, resourceID(cmd), scrollPath, bundleRoot)
 			if err != nil {
 				return err
 			}
-			_, err = fmt.Fprintln(cmd.OutOrStdout(), wasm)
-			return err
+			return valueResult(cmd, "UI bundle published", "wasmUrl", wasm)
 		}}
 	cmd.Flags().StringVar(&scrollPath, "scroll", "scroll.yaml", "Scroll file")
 	cmd.Flags().StringVar(&bundleRoot, "bundle-root", "", "Directory containing built bundle files")

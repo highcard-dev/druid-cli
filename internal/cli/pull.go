@@ -2,7 +2,6 @@ package cli
 
 import (
 	"github.com/highcard-dev/druid-cli/internal/core/services/registry"
-	"github.com/highcard-dev/druid-cli/internal/utils/logger"
 	"github.com/spf13/cobra"
 )
 
@@ -20,16 +19,15 @@ var PullCommand = &cobra.Command{
 			dir = args[1]
 		}
 
+		showProgress(cmd, "Pulling Scroll", artifact)
 		registryClient := registryClientFor("pull")
 
 		err := registryClient.PullSelectiveWithOptions(dir, artifact, !pullNoData, nil, registry.TransferOptions{PreserveReleaseManifest: pullPreserveReleaseManifest})
 		if err != nil {
-			logger.Log().Error("Failed to pull from registry")
 			return err
 		}
 
-		logger.Log().Info("Pulled from registry")
-		return nil
+		return successResult(cmd, "Scroll pulled", map[string]any{"artifact": artifact, "directory": dir})
 	},
 }
 

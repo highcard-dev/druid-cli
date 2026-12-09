@@ -31,7 +31,21 @@ invocation with `--operator-url`.
 | `druid deployment <id> console logs <console>` | Stream a console's output |
 | `druid deployment <id> ui publish <app-id>` | Publish a bundle built in the cluster |
 
-Read commands emit JSON, except for the console stream.
+Commands show readable tables and detail reports by default. Use
+`--output json` to get structured results on stdout, including the full API
+response for read commands.
+
+```sh
+druid deployments list
+druid deployments list --output json | jq -r '.[].id'
+druid deployment my-server health --output json
+```
+
+Set `NO_COLOR=1` to disable ANSI color. Console logs always stream unchanged.
+Commands that already return a single ID, artifact reference, or URL
+(`summon`, `backup`, `update`, `push`, and `app publish`) keep returning the
+bare value when stdout is redirected. Use `--output text` to get their
+formatted reports in a file or pipe.
 
 ## Package a Scroll
 
@@ -47,7 +61,7 @@ their mounted grants. For third-party registries, provide credentials in the
 Use `druid validate <directory>`
 to check a Scroll, `druid push <registry>/<project>/<name>:<tag> <directory>` to
 package and upload it, or `druid pull <reference> [directory]` to fetch it.
-A successful push prints its immutable OCI reference to stdout. Named volume
+A successful push includes its immutable OCI reference. Named volume
 chunks are packaged from `data/<volume>/`, using the volume declaration in
 `scroll.yaml`.
 
@@ -63,7 +77,7 @@ ui:
 ```
 
 ```sh
-app=$(druid apps create --name game --public | jq -r .id)
+app=$(druid apps create --name game --public --output json | jq -r .id)
 druid app "$app" publish
 druid app "$app" visibility private
 ```

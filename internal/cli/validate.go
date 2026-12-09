@@ -30,8 +30,7 @@ var ValidateCmd = &cobra.Command{
 			return fmt.Errorf("failed to validate scroll: %w", err)
 		}
 
-		fmt.Println("Scroll validated successfully.")
-		return nil
+		return successResult(cmd, "Scroll validated", map[string]any{"directory": scrollDir})
 	},
 }
 
