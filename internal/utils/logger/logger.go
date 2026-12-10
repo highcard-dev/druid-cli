@@ -42,6 +42,7 @@ var (
 
 type LoggerOptions struct {
 	WithStructureLogging bool
+	withCLILogging       bool
 	WithReducedLogging   bool
 	WithDefaultLogging   bool
 	LogLevel             zapcore.Level
@@ -135,6 +136,13 @@ func NewLogger(optFuncs ...LoggerOptionsFunc) *zap.Logger {
 		options.LogLevel = loglevel
 	}
 
+	if options.withCLILogging {
+		level := options.LogLevel
+		if envLogLevel == "" {
+			level = zapcore.WarnLevel
+		}
+		cores = append(cores, newCLIEncoder(level))
+	}
 	if options.WithStructureLogging {
 		cores = append(cores, NewProductionEncoder(options.LogLevel))
 	}

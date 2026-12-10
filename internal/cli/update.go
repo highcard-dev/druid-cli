@@ -38,10 +38,10 @@ func newUpdateCommand(address *string) *cobra.Command {
 				return err
 			}
 			if installed == want {
-				_, err = fmt.Fprintln(cmd.OutOrStdout(), artifact)
-				return err
+				return valueResult(cmd, "Revision already installed", "artifact", artifact)
 			}
 
+			showProgress(cmd, "Installing Scroll revision", id)
 			res, err := client.RequestRelease(ctx, id, operatorapi.RequestReleaseJSONRequestBody{
 				Artifact: artifact, ExpectedInstalledDigest: installed,
 			})
@@ -59,8 +59,7 @@ func newUpdateCommand(address *string) *cobra.Command {
 			for {
 				installed, err = installedUpdateDigest(ctx, client, id)
 				if err == nil && installed == want {
-					_, err = fmt.Fprintln(cmd.OutOrStdout(), artifact)
-					return err
+					return valueResult(cmd, "Revision installed", "artifact", artifact)
 				}
 				select {
 				case <-ctx.Done():

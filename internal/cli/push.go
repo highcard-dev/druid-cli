@@ -11,9 +11,7 @@ import (
 	"github.com/highcard-dev/druid-cli/internal/core/domain"
 	"github.com/highcard-dev/druid-cli/internal/core/services/registry"
 	"github.com/highcard-dev/druid-cli/internal/utils"
-	"github.com/highcard-dev/druid-cli/internal/utils/logger"
 	"github.com/spf13/cobra"
-	"go.uber.org/zap"
 )
 
 var pushMinRAM string
@@ -61,7 +59,7 @@ var PushCommand = &cobra.Command{
 			repo, tag = utils.SplitArtifact(artifact)
 		}
 
-		logger.Log().Info("Pushing "+repo+":"+tag+" to registry", zap.String("path", fullPath))
+		showProgress(cmd, "Pushing Scroll", repo+":"+tag)
 
 		ociClient := registryClientFor("push")
 		if pushDisableTarReproducible {
@@ -105,9 +103,7 @@ var PushCommand = &cobra.Command{
 			return err
 		}
 
-		logger.Log().Info("Pushed "+scroll.Name+" to registry", zap.String("path", fullPath))
-		_, err = fmt.Fprintln(cmd.OutOrStdout(), repo+"@"+descriptor.Digest.String())
-		return err
+		return valueResult(cmd, "Scroll pushed", "artifact", repo+"@"+descriptor.Digest.String())
 	},
 }
 

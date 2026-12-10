@@ -41,9 +41,16 @@ func registerPlatformCommands(root, deployment *cobra.Command) {
 		if entries == nil {
 			entries = []json.RawMessage{}
 		}
-		output := json.NewEncoder(cmd.OutOrStdout())
-		output.SetIndent("", "  ")
-		return output.Encode(entries)
+		if outputFormat(cmd) == "json" {
+			return jsonOutput(cmd, entries)
+		}
+		body, err := json.Marshal(entries)
+		if err != nil {
+			return err
+		}
+		return (responseView{title: "Deployments", columns: []tableColumn{
+			{"NAME", "name"}, {"STATUS", "status"}, {"PLAN", "plan"}, {"DEPLOYMENT ID", "id"},
+		}}).write(cmd, body)
 	}}
 	summon := &cobra.Command{Use: "summon <artifact>", Short: "Summon a Scroll and print its deployment ID", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		body := map[string]any{"selection": map[string]string{"plan": plan, "type": kind}, "artifact": args[0], "idle": idle, "icon": icon}
@@ -65,8 +72,7 @@ func registerPlatformCommands(root, deployment *cobra.Command) {
 		if deployment.ID == "" {
 			return fmt.Errorf("Core returned no deployment ID")
 		}
-		_, err = fmt.Fprintln(cmd.OutOrStdout(), deployment.ID)
-		return err
+		return valueResult(cmd, "Deployment summoned", "id", deployment.ID)
 	}}
 	summon.Flags().StringVar(&plan, "plan", "", "Platform plan slug")
 	_ = summon.MarkFlagRequired("plan")
@@ -86,7 +92,14 @@ func registerPlatformCommands(root, deployment *cobra.Command) {
 		if err != nil {
 			return err
 		}
-		return res.Body.Close()
+		if err := res.Body.Close(); err != nil {
+			return err
+		}
+		title := "Deployment deleted"
+		if purge {
+			title = "Deployment and runtime data deleted"
+		}
+		return successResult(cmd, title, map[string]any{"id": id, "purge": purge})
 	}}
 	remove.Flags().BoolVar(&purge, "purge", false, "Delete the deployment's runtime data")
 	deployments.AddCommand(list, summon)

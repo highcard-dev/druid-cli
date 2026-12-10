@@ -47,6 +47,7 @@ func newBackupCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			showProgress(cmd, "Backing up deployment", resourceID(cmd))
 			op, err := readBackupOperation(client.CreateBackup(cmd.Context(), backupapi.CreateBackupRequest{DeploymentId: resourceID(cmd), Target: &args[0]}))
 			if err != nil {
 				return err
@@ -67,8 +68,7 @@ func newBackupCommand() *cobra.Command {
 					if err != nil || result.Registry != target.Registry || result.Repository != target.Repository || result.ValidateReferenceAsDigest() != nil {
 						return fmt.Errorf("backup %s returned an unexpected artifact", id)
 					}
-					_, err = fmt.Fprintln(cmd.OutOrStdout(), *op.Artifact)
-					return err
+					return valueResult(cmd, "Backup complete", "artifact", *op.Artifact)
 				case backupapi.Failed:
 					return fmt.Errorf("backup %s to %s failed", id, args[0])
 				case backupapi.Initializing, backupapi.Progressing:
