@@ -149,3 +149,33 @@ func TestScopedCollectionsAndResourceRoutes(t *testing.T) {
 		}
 	}
 }
+
+func TestOperatorFollowsSelectedPlatform(t *testing.T) {
+	t.Setenv("DRUID_OPERATOR_URL", "")
+	t.Setenv("DRUID_PLATFORM_URL", "https://api-selfhosted.druid.gg")
+	if defaultOperator(platformURL()) != "https://deployments.druid.gg" {
+		t.Fatal("missing hosted operator")
+	}
+	if _, err := runScopedCommand(t, "deployment", "game", "health", "--platform-url", "https://custom.invalid"); err == nil || !strings.Contains(err.Error(), "--operator-url") {
+		t.Fatalf("expected operator setup instructions, got %v", err)
+	}
+	t.Setenv("DRUID_OPERATOR_URL", "https://operator.invalid")
+	if defaultOperator("https://custom.invalid") != "https://operator.invalid" {
+		t.Fatal("operator override lost")
+	}
+}
+
+func TestLinkedApps(t *testing.T) {
+	t.Setenv("DRUID_API_TOKEN", "fixture")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/core/v1/apps/mine" {
+			t.Errorf("path %s", r.URL.Path)
+		}
+		fmt.Fprint(w, `[{"deploymentId":"game","id":"a"},{"deploymentId":"other","id":"b"},{"deploymentId":null,"id":"c"}]`)
+	}))
+	defer server.Close()
+	out, err := runScopedCommand(t, "deployment", "game", "apps", "--platform-url", server.URL)
+	if err != nil || out != "[{\"deploymentId\":\"game\",\"id\":\"a\"}]\n" {
+		t.Fatalf("unexpected results %q %v", out, err)
+	}
+}

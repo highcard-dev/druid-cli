@@ -3,17 +3,19 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/spf13/cobra"
 	"io"
 	"net/url"
 	"os"
+	"strings"
+
+	"github.com/spf13/cobra"
 )
 
-func defaultOperator() string {
+func defaultOperator(platform string) string {
 	if value := os.Getenv("DRUID_OPERATOR_URL"); value != "" {
 		return value
 	}
-	switch platformURL() {
+	switch strings.TrimRight(platform, "/") {
 	case "https://api-selfhosted.druid.gg":
 		return "https://deployments.druid.gg"
 	}

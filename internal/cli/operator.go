@@ -23,9 +23,20 @@ type operatorGET func(*operatorapi.Client, context.Context, operatorapi.Deployme
 
 func registerOperatorCommands(root *cobra.Command) {
 	var address string
-	root.PersistentFlags().StringVar(&address, "operator-url", defaultOperator(),
+	root.PersistentFlags().StringVar(&address, "operator-url", defaultOperator(platformURL()),
 		"Operator public runtime API base URL (or DRUID_OPERATOR_URL)")
 	deployment := resourceScope("deployment", "Manage a specific deployment")
+	checkScope := deployment.PersistentPreRunE
+	deployment.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
+		if !cmd.Flags().Changed("operator-url") {
+			platform, err := cmd.Flags().GetString("platform-url")
+			if err != nil {
+				return err
+			}
+			address = defaultOperator(platform)
+		}
+		return checkScope(cmd, args)
+	}
 	deployment.AddCommand(newUpdateCommand(&address))
 
 	get := func(use, description string, request operatorGET) *cobra.Command {
