@@ -386,6 +386,9 @@ func pushBlobWithRetry(ctx context.Context, src content.Fetcher, dst *remote.Rep
 		}
 
 		exists, err := dst.Exists(ctx, desc)
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
 		if err == nil && exists {
 			bytesUploaded.Store(baseline + desc.Size)
 			return true, nil
