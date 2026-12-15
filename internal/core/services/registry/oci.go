@@ -7,14 +7,12 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"path"
 	"path/filepath"
-	"regexp"
-	"sort"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
+
+	spec "github.com/highcard-dev/scroll"
 
 	"github.com/highcard-dev/druid-cli/internal/core/domain"
 	"github.com/highcard-dev/druid-cli/internal/utils"
@@ -23,16 +21,13 @@ import (
 	"go.uber.org/zap"
 	"oras.land/oras-go/v2"
 	"oras.land/oras-go/v2/content"
-	"oras.land/oras-go/v2/content/file"
+	"oras.land/oras-go/v2/content/oci"
 	"oras.land/oras-go/v2/errdef"
 	"oras.land/oras-go/v2/registry/remote"
 	"oras.land/oras-go/v2/registry/remote/auth"
 	"oras.land/oras-go/v2/registry/remote/errcode"
 	"oras.land/oras-go/v2/registry/remote/retry"
 )
-
-const annotationDruidFileMode = "gg.druid.file.mode"
-const chmodModeMask = os.ModePerm | os.ModeSetuid | os.ModeSetgid | os.ModeSticky
 
 type OciClient struct {
 	credentialStore *CredentialStore
@@ -96,15 +91,6 @@ func plainHTTPFromEnv() bool {
 // DisableTarReproducible preserves source file timestamps in pushed tar layers.
 func (c *OciClient) DisableTarReproducible() {
 	c.disableTarReproducible = true
-}
-
-func (c *OciClient) newFileStore(root string) (*file.Store, error) {
-	fs, err := file.New(root)
-	if err != nil {
-		return nil, err
-	}
-	fs.TarReproducible = !c.disableTarReproducible
-	return fs, nil
 }
 
 func (c *OciClient) GetRepo(repoUrl string) (*remote.Repository, error) {
@@ -229,136 +215,25 @@ func (c *OciClient) PullSelectiveWithOptions(dir string, artifact string, includ
 		return fmt.Errorf("failed to create directory: %w", err)
 	}
 
-	fs, err := file.New(filepath.Join(dir))
+	manifestDescriptor, err := repoInstance.Resolve(ctx, ref)
 	if err != nil {
 		return err
 	}
-
-	defer fs.Close()
-
-	var completed atomic.Int64
-	var totalLayers atomic.Int64
-	var totalPullBytes atomic.Int64
-	var bytesDownloaded atomic.Int64
-
 	if progress != nil {
 		progress.Mode.Store(domain.SnapshotProgressModeRestore)
-		progress.Percentage.Store(0)
+		defer progress.Mode.Store(domain.SnapshotProgressModeIdle)
 	}
-
-	copyOpts := oras.CopyOptions{
-		CopyGraphOptions: oras.CopyGraphOptions{
-			FindSuccessors: func(ctx context.Context, fetcher content.Fetcher, desc v1.Descriptor) ([]v1.Descriptor, error) {
-				successors, err := content.Successors(ctx, fetcher, desc)
-				if err != nil {
-					return nil, err
-				}
-
-				if !includeData {
-					filtered := make([]v1.Descriptor, 0, len(successors))
-					for _, s := range successors {
-						baseType := strings.TrimSuffix(s.MediaType, "+gzip")
-						if baseType == string(domain.ArtifactTypeScrollData) {
-							path := s.Annotations["org.opencontainers.image.path"]
-							logger.Log().Debug("Skipping data layer", zap.String("digest", s.Digest.String()), zap.String("path", path))
-							continue
-						}
-						filtered = append(filtered, s)
-					}
-					if len(filtered) > 0 {
-						totalLayers.Store(int64(len(filtered)))
-						var size int64
-						for _, s := range filtered {
-							size += s.Size
-						}
-						totalPullBytes.Store(size)
-					}
-					return filtered, nil
-				}
-
-				if len(successors) > 0 {
-					totalLayers.Store(int64(len(successors)))
-					var size int64
-					for _, s := range successors {
-						size += s.Size
-					}
-					totalPullBytes.Store(size)
-				}
-				return successors, nil
-			},
-			PreCopy: func(ctx context.Context, desc v1.Descriptor) error {
-				title := desc.Annotations["org.opencontainers.image.title"]
-				compressed := strings.HasSuffix(desc.MediaType, "+gzip")
-				logger.Log().Debug("Downloading layer",
-					zap.String("title", title),
-					zap.String("mediaType", desc.MediaType),
-					zap.Int64("size", desc.Size),
-					zap.Bool("compressed", compressed),
-					zap.String("digest", desc.Digest.String()),
-				)
-				return nil
-			},
-			PostCopy: func(ctx context.Context, desc v1.Descriptor) error {
-				done := completed.Add(1)
-				total := totalLayers.Load()
-				bytesDownloaded.Add(desc.Size)
-				if progress != nil && total > 0 {
-					pct := done * 100 / total
-					progress.Percentage.Store(pct)
-				}
-				title := desc.Annotations["org.opencontainers.image.title"]
-				logger.Log().Debug("Pulled layer",
-					zap.String("title", title),
-					zap.Int64("size", desc.Size),
-					zap.String("digest", desc.Digest.String()),
-					zap.String("progress", fmt.Sprintf("%d/%d", done, total)),
-				)
-				if err := applyDescriptorMode(dir, desc); err != nil {
-					return err
-				}
-				return nil
-			},
-			OnCopySkipped: func(ctx context.Context, desc v1.Descriptor) error {
-				done := completed.Add(1)
-				total := totalLayers.Load()
-				bytesDownloaded.Add(desc.Size)
-				if progress != nil && total > 0 {
-					pct := done * 100 / total
-					progress.Percentage.Store(pct)
-				}
-				title := desc.Annotations["org.opencontainers.image.title"]
-				logger.Log().Debug("Layer already exists locally, skipped",
-					zap.String("title", title),
-					zap.Int64("size", desc.Size),
-					zap.String("digest", desc.Digest.String()),
-					zap.String("progress", fmt.Sprintf("%d/%d", done, total)),
-				)
-				return nil
-			},
-		},
-	}
-
-	stopProgress := utils.StartTransferProgressTicker("Download", &bytesDownloaded, &totalPullBytes, &completed, &totalLayers)
-
-	// Use a constant destination reference for the local file store so digest references
-	// (which contain ':' and other characters) don't become a tag key.
-	const dstRef = "root"
-	manifestDescriptor, err := oras.Copy(ctx, repoInstance, ref, fs, dstRef, copyOpts)
-	stopProgress()
-	if err != nil {
+	err = spec.New().Extract(ctx, repoInstance, manifestDescriptor, dir, spec.ExtractOptions{SkipData: !includeData, Progress: func(done, total int) {
 		if progress != nil {
-			progress.Mode.Store(domain.SnapshotProgressModeIdle)
+			progress.Percentage.Store(int64(done * 100 / total))
 		}
+	}})
+	if err != nil {
 		return err
 	}
-
 	if progress != nil {
 		progress.Percentage.Store(100)
-		progress.Mode.Store(domain.SnapshotProgressModeIdle)
 	}
-
-	logger.Log().Info("Manifest pulled", zap.String("digest", manifestDescriptor.Digest.String()), zap.String("mediaType", manifestDescriptor.MediaType))
-
 	jsonData, err := json.Marshal(&manifestDescriptor)
 	if err != nil {
 		return fmt.Errorf("failed to marshal manifest descriptor: %w", err)
@@ -411,7 +286,7 @@ func (c *OciClient) FetchFile(artifact string, filePath string) ([]byte, error) 
 	if repo == "" || ref == "" {
 		return nil, fmt.Errorf("reference (tag or digest) must be set")
 	}
-	filePath = cleanOCIFilePath(filePath)
+	filePath = strings.TrimPrefix(filePath, "./")
 	if filePath == "" {
 		return nil, fmt.Errorf("file path is required")
 	}
@@ -425,7 +300,7 @@ func (c *OciClient) FetchFile(artifact string, filePath string) ([]byte, error) 
 	if err != nil {
 		return nil, fmt.Errorf("failed to resolve %s: %w", ref, err)
 	}
-	data, err := fetchFileFromOCI(ctx, repoInstance, rootDesc, filePath)
+	data, err := spec.New().ReadFile(ctx, repoInstance, rootDesc, filePath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch %s from %s: %w", filePath, artifact, err)
 	}
@@ -479,65 +354,6 @@ func (c *OciClient) ResolveAnnotationInfo(artifact string) (domain.AnnotationInf
 	}, nil
 }
 
-func fetchFileFromOCI(ctx context.Context, fetcher content.Fetcher, rootDesc v1.Descriptor, filePath string) ([]byte, error) {
-	seen := map[string]bool{}
-	queue := []v1.Descriptor{rootDesc}
-	if rootDesc.Digest.String() != "" {
-		seen[rootDesc.Digest.String()] = true
-	}
-	for len(queue) > 0 {
-		current := queue[0]
-		queue = queue[1:]
-		if !descriptorCanHaveChildren(current) {
-			continue
-		}
-		successors, err := content.Successors(ctx, fetcher, current)
-		if err != nil {
-			return nil, err
-		}
-		for _, desc := range successors {
-			if descriptorMatchesPath(desc, filePath) {
-				return content.FetchAll(ctx, fetcher, desc)
-			}
-			key := desc.Digest.String()
-			if key == "" || seen[key] || !descriptorCanHaveChildren(desc) {
-				continue
-			}
-			seen[key] = true
-			queue = append(queue, desc)
-		}
-	}
-	return nil, fmt.Errorf("%s not found in artifact", filePath)
-}
-
-func descriptorMatchesPath(desc v1.Descriptor, want string) bool {
-	for _, key := range []string{"org.opencontainers.image.path", "org.opencontainers.image.title"} {
-		if cleanOCIFilePath(desc.Annotations[key]) == want {
-			return true
-		}
-	}
-	return false
-}
-
-func descriptorCanHaveChildren(desc v1.Descriptor) bool {
-	mediaType := strings.TrimSuffix(desc.MediaType, "+gzip")
-	return mediaType == v1.MediaTypeImageManifest ||
-		mediaType == v1.MediaTypeImageIndex ||
-		strings.Contains(mediaType, "manifest") ||
-		strings.Contains(mediaType, "index")
-}
-
-func cleanOCIFilePath(filePath string) string {
-	filePath = filepath.ToSlash(strings.TrimSpace(filePath))
-	filePath = strings.TrimLeft(filePath, "/")
-	filePath = strings.TrimPrefix(filePath, "./")
-	filePath = path.Clean(filePath)
-	if filePath == "." {
-		return ""
-	}
-	return filePath
-}
-
 func (c *OciClient) CanUpdateTag(current v1.Descriptor, r string, tag string) (bool, error) {
 	repo, err := c.GetRepo(r)
 	if err != nil {
@@ -556,126 +372,11 @@ func (c *OciClient) CanUpdateTag(current v1.Descriptor, r string, tag string) (b
 	return false, nil
 }
 
-func (c *OciClient) packFolders(fs *file.Store, folder string, dirs []string, artifactType domain.ArtifactType, path string) ([]v1.Descriptor, error) {
-	ctx := context.Background()
-
-	fileDescriptors := make([]v1.Descriptor, 0, len(dirs))
-	for _, name := range dirs {
-		fullPath := filepath.Join(path, name)
-		logger.Log().Info("Packing layer",
-			zap.String("path", fullPath),
-			zap.String("artifactType", string(artifactType)),
-		)
-
-		fileDescriptor, err := fs.Add(ctx, fullPath, string(artifactType), fullPath)
-		if err != nil {
-			return []v1.Descriptor{}, err
-		}
-		annotateDescriptorMode(folder, fullPath, &fileDescriptor)
-		fileDescriptors = append(fileDescriptors, fileDescriptor)
-		logger.Log().Info("Packed layer",
-			zap.String("path", fullPath),
-			zap.String("digest", fileDescriptor.Digest.String()),
-		)
-	}
-
-	return fileDescriptors, nil
-}
-
-func annotateDescriptorMode(folder string, layerPath string, desc *v1.Descriptor) {
-	info, err := os.Stat(filepath.Join(folder, filepath.FromSlash(layerPath)))
-	if err != nil {
-		return
-	}
-	if desc.Annotations == nil {
-		desc.Annotations = map[string]string{}
-	}
-	desc.Annotations[annotationDruidFileMode] = strconv.FormatUint(uint64(info.Mode()&chmodModeMask), 8)
-}
-
-func applyDescriptorMode(root string, desc v1.Descriptor) error {
-	modeValue := desc.Annotations[annotationDruidFileMode]
-	if modeValue == "" {
-		return nil
-	}
-
-	path := desc.Annotations["org.opencontainers.image.path"]
-	if path == "" {
-		path = desc.Annotations["org.opencontainers.image.title"]
-	}
-	if path == "" {
-		return nil
-	}
-
-	mode, err := strconv.ParseUint(modeValue, 8, 32)
-	if err != nil {
-		return fmt.Errorf("invalid descriptor file mode %q for %s: %w", modeValue, path, err)
-	}
-	if err := os.Chmod(filepath.Join(root, filepath.FromSlash(path)), os.FileMode(mode)); err != nil {
-		return fmt.Errorf("failed to chmod %s to %s: %w", path, modeValue, err)
-	}
-	return nil
-}
-
-// DefaultCategoryMarkdownPattern matches locale markdown basenames such as de-DE.md (used by PushCategory).
-const DefaultCategoryMarkdownPattern = `^[a-z]{2}-[A-Z]{2}\.md$`
-
-// createMetaDescriptors packs children of folder/fsPath as meta layers. If namePattern is non-empty,
-// it must be a valid regexp; only non-empty regular files whose basename matches are included (directories are skipped).
-// If namePattern is empty, every immediate child is passed to packFolders (directories may become archives).
-func (c *OciClient) createMetaDescriptors(fs *file.Store, folder string, fsPath string, namePattern string) ([]v1.Descriptor, error) {
-	metaPath := filepath.Join(folder, fsPath)
-	exists, _ := utils.FileExists(metaPath)
-	if !exists {
-		return nil, fmt.Errorf("meta file %s not found", metaPath)
-	}
-
-	entries, err := os.ReadDir(metaPath)
-	if err != nil {
-		return nil, fmt.Errorf("read meta directory: %w", err)
-	}
-
-	var fileRE *regexp.Regexp
-	if namePattern != "" {
-		fileRE, err = regexp.Compile(namePattern)
-		if err != nil {
-			return nil, fmt.Errorf("invalid name pattern: %w", err)
-		}
-	}
-
-	names := make([]string, 0, len(entries))
-	for _, e := range entries {
-		if fileRE != nil {
-			if e.IsDir() || !fileRE.MatchString(e.Name()) {
-				continue
-			}
-			fi, err := e.Info()
-			if err != nil {
-				return nil, fmt.Errorf("stat %s: %w", filepath.Join(metaPath, e.Name()), err)
-			}
-			if !fi.Mode().IsRegular() {
-				continue
-			}
-			if fi.Size() == 0 {
-				logger.Log().Warn("Skipping empty meta file", zap.String("path", filepath.Join(metaPath, e.Name())))
-				continue
-			}
-		}
-		names = append(names, e.Name())
-	}
-
-	if fileRE != nil && len(names) == 0 {
-		return nil, fmt.Errorf("no files matching pattern %q in %s", namePattern, metaPath)
-	}
-
-	return c.packFolders(fs, folder, names, domain.ArtifactTypeScrollMeta, fsPath)
-}
-
 // pushBlobWithRetry pushes a single blob from src to dst, retrying up to
 // maxRetries times on transient failures. bytesUploaded is updated in
 // real-time as data is streamed. Returns (true, nil) when the blob already
 // exists in the destination and was skipped.
-func pushBlobWithRetry(ctx context.Context, src *file.Store, dst *remote.Repository, desc v1.Descriptor, maxRetries int, bytesUploaded *atomic.Int64) (bool, error) {
+func pushBlobWithRetry(ctx context.Context, src content.Fetcher, dst *remote.Repository, desc v1.Descriptor, maxRetries int, bytesUploaded *atomic.Int64) (bool, error) {
 	baseline := bytesUploaded.Load()
 	var lastErr error
 	for attempt := 0; attempt <= maxRetries; attempt++ {
@@ -725,7 +426,7 @@ func pushBlobWithRetry(ctx context.Context, src *file.Store, dst *remote.Reposit
 
 // copyToRegistry handles progress tracking, per-layer retries, and the
 // final manifest push via oras.Copy. It is shared by Push and PushCategory.
-func copyToRegistry(ctx context.Context, fs *file.Store, repo *remote.Repository, tag string, layers []v1.Descriptor, maxRetries int) error {
+func copyToRegistry(ctx context.Context, fs oras.ReadOnlyTarget, repo *remote.Repository, tag string, layers []v1.Descriptor, maxRetries int) error {
 	var totalBytes atomic.Int64
 	for _, desc := range layers {
 		totalBytes.Add(desc.Size)
@@ -799,11 +500,11 @@ func copyToRegistry(ctx context.Context, fs *file.Store, repo *remote.Repository
 	return nil
 }
 
-func (c *OciClient) Push(folder string, repo string, tag string, overrides map[string]string, packMeta bool, scrollFile *domain.File) (v1.Descriptor, error) {
+func (c *OciClient) Push(folder string, repo string, tag string, overrides map[string]string, packMeta bool, scrollFile *spec.Definition) (v1.Descriptor, error) {
 	return c.PushWithOptions(folder, repo, tag, overrides, packMeta, scrollFile, TransferOptions{})
 }
 
-func (c *OciClient) PushWithOptions(folder string, repo string, tag string, overrides map[string]string, packMeta bool, scrollFile *domain.File, options TransferOptions) (v1.Descriptor, error) {
+func (c *OciClient) PushWithOptions(folder string, repo string, tag string, overrides map[string]string, packMeta bool, scrollFile *spec.Definition, options TransferOptions) (v1.Descriptor, error) {
 	ctx := context.Background()
 
 	// Authenticate before doing any expensive local work.
@@ -815,193 +516,63 @@ func (c *OciClient) PushWithOptions(folder string, repo string, tag string, over
 		return v1.Descriptor{}, err
 	}
 
-	// Discover pushable files.
-	fsFileNames := []string{}
-	for fileName, artifactType := range domain.ScrollFiles {
-		if artifactType != domain.ArtifactTypeScrollData && artifactType != domain.ArtifactTypeScrollFs {
-			continue
-		}
-		// Skip the data directory, it is auto-chunked and packed individually further below.
-		if fileName == domain.ScrollDataDir {
-			continue
-		}
-		exists, _ := utils.FileExists(filepath.Join(folder, fileName))
-		if exists {
-			fsFileNames = append(fsFileNames, fileName)
-		} else {
-			logger.Log().Warn("Path does not exist, skipping", zap.String("path", fileName))
-		}
-	}
-	if len(fsFileNames) == 0 {
-		return v1.Descriptor{}, fmt.Errorf("no files found to push")
-	}
+	opts := spec.PlanOptions{Strict: true, IncludeMeta: packMeta}
 	if options.PreserveReleaseManifest {
-		manifest, err := os.ReadFile(filepath.Join(folder, "manifest.json"))
-		if err != nil {
-			return v1.Descriptor{}, fmt.Errorf("preserve-release-manifest requires manifest.json: %w", err)
-		}
-		var descriptor v1.Descriptor
-		if err := json.Unmarshal(manifest, &descriptor); err != nil || descriptor.Digest.String() == "" {
-			if err == nil {
-				err = fmt.Errorf("descriptor digest is empty")
-			}
-			return v1.Descriptor{}, fmt.Errorf("preserve-release-manifest requires a valid manifest.json: %w", err)
-		}
-		fsFileNames = append(fsFileNames, "manifest.json")
+		opts.Mode = spec.Snapshot
+		opts.PreserveReleaseManifest = true
 	}
-	// Map iteration order must not change the manifest digest of an identical
-	// release. These root paths are disjoint, so sorting preserves extraction.
-	sort.Strings(fsFileNames)
-
-	fs, err := c.newFileStore(folder)
+	root, err := os.OpenRoot(folder)
 	if err != nil {
 		return v1.Descriptor{}, err
 	}
-	defer fs.Close()
-
-	// Pack scroll FS layers.
-	descriptorsForRoot, err := c.packFolders(fs, folder, fsFileNames, domain.ArtifactTypeScrollFs, "")
-	if err != nil {
-		return v1.Descriptor{}, err
-	}
-
-	// Pack meta descriptors.
-	if packMeta {
-		metaDescriptors, err := c.createMetaDescriptors(fs, folder, ".meta", "")
+	defer root.Close()
+	if scrollFile == nil {
+		scrollFile, err = spec.New().Load(folder)
 		if err != nil {
 			return v1.Descriptor{}, err
 		}
-		descriptorsForRoot = append(descriptorsForRoot, metaDescriptors...)
 	}
-
-	// Pack data directory chunks.
-	dataDir := utils.GetDataDirFromScrollDir(folder)
-	dataExists, _ := utils.FileExists(dataDir)
-	if scrollFile != nil && scrollFile.Volumes != nil && !options.PreserveReleaseManifest {
-		volumeNames := make([]string, 0, len(scrollFile.Volumes))
-		for name := range scrollFile.Volumes {
-			volumeNames = append(volumeNames, name)
-		}
-		sort.Strings(volumeNames)
-		for _, name := range volumeNames {
-			if !domain.ValidVolumeName(name) {
-				return v1.Descriptor{}, fmt.Errorf("invalid volume name %q", name)
-			}
-			volume := scrollFile.Volumes[name]
-			if len(volume.Chunks) == 0 {
-				continue
-			}
-			volumePath := filepath.Join(domain.ScrollDataDir, name)
-			chunks, err := utils.AutoChunkDataDir(filepath.Join(folder, volumePath), volume.Chunks)
-			if err != nil {
-				return v1.Descriptor{}, fmt.Errorf("pack volume %s: %w", name, err)
-			}
-			for _, chunk := range chunks {
-				layerPath := filepath.Join(volumePath, chunk.Path)
-				// Install commands can create declared chunks after the initial push.
-				if _, err := os.Lstat(filepath.Join(folder, layerPath)); os.IsNotExist(err) {
-					continue
-				} else if err != nil {
-					return v1.Descriptor{}, err
-				}
-				desc, err := fs.Add(ctx, layerPath, string(domain.ArtifactTypeScrollData), layerPath)
-				if err != nil {
-					return v1.Descriptor{}, fmt.Errorf("pack volume %s chunk %s: %w", name, chunk.Name, err)
-				}
-				annotateDescriptorMode(folder, layerPath, &desc)
-				desc.Annotations["gg.druid.scroll.volume"] = name
-				descriptorsForRoot = append(descriptorsForRoot, desc)
-			}
-		}
-	} else if dataExists {
-		var explicitChunks []*domain.Chunks
-		// A backup is a complete runtime snapshot, not the release's curated
-		// chunk selection. Include files created since installation as well.
-		if scrollFile != nil && !options.PreserveReleaseManifest {
-			explicitChunks = scrollFile.Chunks
-		}
-		chunks, err := utils.AutoChunkDataDir(dataDir, explicitChunks)
-		if err != nil {
-			return v1.Descriptor{}, fmt.Errorf("failed to auto-chunk data directory: %w", err)
-		}
-		for _, chunk := range chunks {
-			var layerPath string
-			if chunk.Path == "." {
-				layerPath = "data"
-			} else {
-				layerPath = filepath.Join("data", chunk.Path)
-			}
-
-			chunkFullPath := filepath.Join(dataDir, chunk.Path)
-			chunkExists, _ := utils.FileExists(chunkFullPath)
-			if !chunkExists {
-				logger.Log().Warn("Data chunk does not exist, skipping", zap.String("path", chunk.Path))
-				continue
-			}
-			fileInfo, err := os.Stat(chunkFullPath)
-			if err != nil {
-				return v1.Descriptor{}, fmt.Errorf("failed to stat data chunk %s: %w", chunk.Name, err)
-			}
-			if fileInfo.Mode().IsRegular() && fileInfo.Size() == 0 {
-				logger.Log().Warn("Data chunk is empty, skipping", zap.String("path", chunk.Path))
-				continue
-			}
-
-			logger.Log().Info("Packing layer",
-				zap.String("path", layerPath),
-				zap.String("artifactType", string(domain.ArtifactTypeScrollData)),
-			)
-			desc, err := fs.Add(ctx, layerPath, string(domain.ArtifactTypeScrollData), layerPath)
-			if err != nil {
-				return v1.Descriptor{}, fmt.Errorf("failed to pack data chunk %s: %w", chunk.Name, err)
-			}
-			annotateDescriptorMode(folder, layerPath, &desc)
-			logger.Log().Info("Packed layer",
-				zap.String("path", layerPath),
-				zap.String("digest", desc.Digest.String()),
-			)
-			descriptorsForRoot = append(descriptorsForRoot, desc)
-		}
-	} else {
-		logger.Log().Info("No data directory found, skipping data chunk packing")
-	}
-
-	// Build manifest with annotations.
-	annotations := map[string]string{}
-	annotationsFile := filepath.Join(folder, "annotations.json")
-	if b, err := os.ReadFile(annotationsFile); err == nil {
-		if err := json.Unmarshal(b, &annotations); err != nil {
-			return v1.Descriptor{}, fmt.Errorf("failed to unmarshal annotations.json: %w", err)
-		}
-	} else if !os.IsNotExist(err) {
-		logger.Log().Info("No annotations.json found, skipping")
-	}
-	for k, v := range overrides {
-		annotations[k] = v
-	}
-
-	rootManifestDescriptor, err := oras.PackManifest(ctx, fs, oras.PackManifestVersion1_1, string(domain.ArtifactTypeRuntimeRoot), oras.PackManifestOptions{
-		Layers:              descriptorsForRoot,
-		ManifestAnnotations: annotations,
-	})
+	plan, err := spec.New().Plan(ctx, scrollFile, root.FS(), opts)
 	if err != nil {
 		return v1.Descriptor{}, err
 	}
-
-	logger.Log().Info("Manifest packed",
-		zap.String("digest", rootManifestDescriptor.Digest.String()),
-	)
-
-	if err = fs.Tag(ctx, rootManifestDescriptor, tag); err != nil {
+	for _, d := range plan.Diagnostics {
+		logger.Log().Warn(d.Message, zap.String("path", d.Path), zap.String("hint", d.Hint))
+	}
+	if err := plan.Diagnostics.Err(); err != nil {
 		return v1.Descriptor{}, err
 	}
-
-	// Upload everything.
-	if err := copyToRegistry(ctx, fs, repoInstance, tag, descriptorsForRoot, 3); err != nil {
+	for _, layer := range plan.Layers {
+		logger.Log().Info("Packaging layer", zap.String("path", layer.Path), zap.Int64("bytes", layer.Size), zap.Int("entries", len(layer.Files)))
+	}
+	return c.uploadPlan(ctx, repoInstance, tag, overrides, plan)
+}
+func (c *OciClient) uploadPlan(ctx context.Context, repo *remote.Repository, tag string, overrides map[string]string, plan *spec.Plan) (v1.Descriptor, error) {
+	dir, err := os.MkdirTemp("", "scroll-oci-*")
+	if err != nil {
 		return v1.Descriptor{}, err
 	}
-
-	return rootManifestDescriptor, nil
+	defer os.RemoveAll(dir)
+	store, err := oci.New(dir)
+	if err != nil {
+		return v1.Descriptor{}, err
+	}
+	desc, err := spec.New().Pack(ctx, plan, store, spec.PackOptions{Annotations: overrides, PreserveTimes: c.disableTarReproducible})
+	if err != nil {
+		return v1.Descriptor{}, err
+	}
+	if err = store.Tag(ctx, desc, tag); err != nil {
+		return v1.Descriptor{}, err
+	}
+	b, err := content.FetchAll(ctx, store, desc)
+	if err != nil {
+		return v1.Descriptor{}, err
+	}
+	var manifest v1.Manifest
+	if err = json.Unmarshal(b, &manifest); err != nil {
+		return v1.Descriptor{}, err
+	}
+	return desc, copyToRegistry(ctx, store, repo, tag, manifest.Layers, 3)
 }
 
 func (c *OciClient) PushCategory(dir string, repo string, category string) (v1.Descriptor, error) {
@@ -1017,36 +588,17 @@ func (c *OciClient) PushCategory(dir string, repo string, category string) (v1.D
 		return v1.Descriptor{}, err
 	}
 
-	fs, err := c.newFileStore(dir)
+	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return v1.Descriptor{}, err
 	}
-	defer fs.Close()
-
-	manifestDescriptors, err := c.createMetaDescriptors(fs, dir, "", DefaultCategoryMarkdownPattern)
+	defer root.Close()
+	plan, err := spec.New().Plan(ctx, nil, root.FS(), spec.PlanOptions{Mode: spec.Category})
 	if err != nil {
 		return v1.Descriptor{}, err
 	}
-
-	rootManifestDescriptor, err := oras.PackManifest(ctx, fs, oras.PackManifestVersion1_1, string(domain.ArtifactTypeRuntimeRoot), oras.PackManifestOptions{
-		Layers: manifestDescriptors,
-	})
-	if err != nil {
+	if err = plan.Diagnostics.Err(); err != nil {
 		return v1.Descriptor{}, err
 	}
-
-	logger.Log().Info("Manifest packed",
-		zap.String("digest", rootManifestDescriptor.Digest.String()),
-	)
-
-	tag := "druid-category--" + category
-	if err = fs.Tag(ctx, rootManifestDescriptor, tag); err != nil {
-		return v1.Descriptor{}, err
-	}
-
-	if err := copyToRegistry(ctx, fs, repoInstance, tag, manifestDescriptors, 3); err != nil {
-		return v1.Descriptor{}, err
-	}
-
-	return rootManifestDescriptor, nil
+	return c.uploadPlan(ctx, repoInstance, "druid-category--"+category, nil, plan)
 }

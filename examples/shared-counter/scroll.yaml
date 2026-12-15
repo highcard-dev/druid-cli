@@ -1,0 +1,23 @@
+name: ghcr.io/druid-examples/shared-counter
+desc: One shared counter for all visitors
+version: 1.0.0
+app_version: "1"
+serve: start
+ports:
+  - name: http
+    protocol: http
+    port: 8080
+    # This demo accepts anonymous visitors on every route.
+    access: public
+volumes:
+  game:
+    size: 1Gi
+commands:
+  start:
+    run: persistent
+    procedures:
+      - image: node:22-alpine
+        command: [node, /game/server.cjs]
+        mounts: [{volume: game, path: /game, read_only: true}]
+        expectedPorts: [{name: http}]
+        readiness: {kind: http, port: http, path: /health}

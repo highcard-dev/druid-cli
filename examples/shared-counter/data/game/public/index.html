@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shared counter</title>
+<style>
+  body { font: 1.3rem system-ui; text-align: center; margin: 15vh auto; background: #102928; color: #e2ffdd; }
+  output { display: block; font-size: 5rem; font-variant-numeric: tabular-nums; }
+  button { font: inherit; background: #a7f089; border: 0; border-radius: 2rem; padding: .8rem 2rem; cursor: pointer; }
+</style>
+<h1>Shared counter</h1>
+<p>Everyone here adds to the same score.</p>
+<output aria-live="polite">…</output>
+<button disabled>Add one</button>
+<script>
+  const button = document.querySelector('button');
+  const events = new EventSource('/events');
+  events.onmessage = event => {
+    document.querySelector('output').value = event.data;
+    button.disabled = false;
+  };
+  events.onerror = () => button.disabled = true;
+  button.onclick = () => fetch('/tap', { method: 'POST' });
+</script>
+</html>

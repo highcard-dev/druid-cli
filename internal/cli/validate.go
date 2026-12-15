@@ -2,8 +2,10 @@ package cli
 
 import (
 	"fmt"
+	"os"
 
-	"github.com/highcard-dev/druid-cli/internal/core/domain"
+	spec "github.com/highcard-dev/scroll"
+
 	"github.com/spf13/cobra"
 )
 
@@ -20,13 +22,40 @@ var ValidateCmd = &cobra.Command{
 			scrollDir = args[0]
 		}
 
-		scroll, err := domain.NewScroll(scrollDir)
+		scroll, err := spec.New().Load(scrollDir)
 
 		if err != nil {
 			return fmt.Errorf("failed to load scroll: %w", err)
 		}
 
-		if err := scroll.Validate(strict); err != nil {
+		diagnostics := spec.New().Validate(scroll)
+		if strict {
+			root, err := os.OpenRoot(scrollDir)
+			if err != nil {
+				return err
+			}
+			defer root.Close()
+			plan, err := spec.New().Plan(cmd.Context(), scroll, root.FS(), spec.PlanOptions{Strict: true})
+			if err != nil {
+				return err
+			}
+			diagnostics = plan.Diagnostics
+			for _, l := range plan.Layers {
+				fmt.Printf("%s (%d bytes)\n", l.Path, l.Size)
+				for _, file := range l.Files {
+					if file.Mode.IsRegular() {
+						fmt.Printf("  %s (%d bytes)\n", file.Path, file.Size)
+					}
+				}
+			}
+			fmt.Printf("%d layers, %d files, %d bytes\n", len(plan.Layers), plan.FileCount, plan.TotalBytes)
+		}
+		for _, d := range diagnostics {
+			if d.Severity == spec.Warning {
+				fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s: %s %s\n", d.Path, d.Message, d.Hint)
+			}
+		}
+		if err := diagnostics.Err(); err != nil {
 			return fmt.Errorf("failed to validate scroll: %w", err)
 		}
 
