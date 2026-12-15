@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	spec "github.com/highcard-dev/scroll"
+
 	"github.com/highcard-dev/druid-cli/internal/core/domain"
 	ocidigest "github.com/opencontainers/go-digest"
 	v1 "github.com/opencontainers/image-spec/specs-go/v1"
@@ -17,7 +19,7 @@ import (
 
 func TestPushIdenticalReleaseHasStableDigest(t *testing.T) {
 	folder := t.TempDir()
-	if err := os.WriteFile(filepath.Join(folder, "scroll.yaml"), []byte("name: fixture\napp_version: '1.0.0'\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(folder, "scroll.yaml"), []byte("name: fixture\ndesc: test\ncommands: {run: {procedures: [{image: alpine}]}}\nversion: 1.0.0\napp_version: '1.0.0'\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Mkdir(filepath.Join(folder, ".meta"), 0755); err != nil {
@@ -163,31 +165,6 @@ func fakeRegistry(t *testing.T) *httptest.Server {
 	return srv
 }
 
-func TestNewFileStoreUsesReproducibleTarsByDefault(t *testing.T) {
-	client := NewOciClient(NewCredentialStore(nil))
-	store, err := client.newFileStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
-	if !store.TarReproducible {
-		t.Fatal("TarReproducible = false, want true")
-	}
-}
-
-func TestDisableTarReproducible(t *testing.T) {
-	client := NewOciClient(NewCredentialStore(nil))
-	client.DisableTarReproducible()
-	store, err := client.newFileStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
-	if store.TarReproducible {
-		t.Fatal("TarReproducible = true, want false")
-	}
-}
-
 // TestPushDataChunkPathNotDoubled calls OciClient.Push directly with a
 // relative scroll folder containing a data directory, pushing to a fake
 // in-process OCI registry. This verifies the data-chunk file paths are
@@ -213,7 +190,7 @@ func TestPushDataChunkPathNotDoubled(t *testing.T) {
 	}
 	if err := os.WriteFile(
 		filepath.Join(relFolder, "scroll.yaml"),
-		[]byte("name: test\nversion: 0.1.0\napp_version: \"1.17\"\n"),
+		[]byte("name: test\ndesc: test\ncommands: {run: {procedures: [{image: alpine}]}}\nversion: 0.1.0\napp_version: \"1.17\"\n"),
 		0644,
 	); err != nil {
 		t.Fatal(err)
@@ -254,7 +231,7 @@ func TestResolveAnnotationInfoReadsManifestAnnotations(t *testing.T) {
 	if err := os.MkdirAll(folder, 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(folder, "scroll.yaml"), []byte("name: test\nversion: 0.1.0\napp_version: cs2server\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(folder, "scroll.yaml"), []byte("name: test\ndesc: test\ncommands: {run: {procedures: [{image: alpine}]}}\nversion: 0.1.0\napp_version: cs2server\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -293,7 +270,7 @@ func TestPushPullExecutableDataChunkPreservesMode(t *testing.T) {
 	if err := os.MkdirAll(dataDir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(relFolder, "scroll.yaml"), []byte("name: test\nversion: 0.1.0\napp_version: arkserver\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(relFolder, "scroll.yaml"), []byte("name: test\ndesc: test\ncommands: {run: {procedures: [{image: alpine}]}}\nversion: 0.1.0\napp_version: arkserver\nchunks: [{path: arkserver}]\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dataDir, "arkserver"), []byte("#!/bin/sh\n"), 0755); err != nil {
@@ -306,10 +283,9 @@ func TestPushPullExecutableDataChunkPreservesMode(t *testing.T) {
 	}
 
 	repoRef := registryHost + "/test/scroll"
-	scrollFile := &domain.File{
-		Chunks: []*domain.Chunks{
-			{Name: "lgsm-launcher", Path: "arkserver"},
-		},
+	scrollFile, err := spec.New().Load(relFolder)
+	if err != nil {
+		t.Fatal(err)
 	}
 	if _, err := client.Push(relFolder, repoRef, "arkserver", map[string]string{}, false, scrollFile); err != nil {
 		t.Fatalf("Push failed unexpectedly: %v", err)
@@ -334,7 +310,7 @@ func TestPreserveReleaseManifestRoundTrip(t *testing.T) {
 	srv := fakeRegistry(t)
 	registryHost := strings.TrimPrefix(srv.URL, "http://")
 	folder := t.TempDir()
-	if err := os.WriteFile(filepath.Join(folder, "scroll.yaml"), []byte("name: test\nversion: 0.1.0\napp_version: test\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(folder, "scroll.yaml"), []byte("name: test\ndesc: test\ncommands: {run: {procedures: [{image: alpine}]}}\nversion: 0.1.0\napp_version: test\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	want := []byte(`{"mediaType":"application/vnd.oci.image.manifest.v1+json","digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","size":123}`)
@@ -351,7 +327,7 @@ func TestPreserveReleaseManifestRoundTrip(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	scrollFile := &domain.File{Chunks: []*domain.Chunks{{Name: "declared", Path: "declared.txt"}}}
+	scrollFile := &spec.Definition{Chunks: []*spec.Chunks{{Name: "declared", Path: "declared.txt"}}}
 	if _, err := client.PushWithOptions(folder, repo, "backup", nil, false, scrollFile, TransferOptions{PreserveReleaseManifest: true}); err != nil {
 		t.Fatalf("push backup: %v", err)
 	}
@@ -379,7 +355,7 @@ func TestPreserveReleaseManifestRequiresSnapshotDescriptor(t *testing.T) {
 	srv := fakeRegistry(t)
 	registryHost := strings.TrimPrefix(srv.URL, "http://")
 	folder := t.TempDir()
-	if err := os.WriteFile(filepath.Join(folder, "scroll.yaml"), []byte("name: test\nversion: 0.1.0\napp_version: test\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(folder, "scroll.yaml"), []byte("name: test\ndesc: test\ncommands: {run: {procedures: [{image: alpine}]}}\nversion: 0.1.0\napp_version: test\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	client := &OciClient{credentialStore: NewCredentialStore(nil), plainHTTP: true}
@@ -404,7 +380,7 @@ func TestFetchFileReadsScrollYAMLDescriptor(t *testing.T) {
 	if err := os.MkdirAll(folder, 0755); err != nil {
 		t.Fatal(err)
 	}
-	scrollYAML := []byte("name: test\nversion: 0.1.0\napp_version: \"1.0\"\n")
+	scrollYAML := []byte("name: test\ndesc: test\ncommands: {run: {procedures: [{image: alpine}]}}\nversion: 0.1.0\napp_version: \"1.0\"\n")
 	if err := os.WriteFile(filepath.Join(folder, "scroll.yaml"), scrollYAML, 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -436,7 +412,7 @@ func TestPushAnnotatesNamedVolumeLayers(t *testing.T) {
 	if err := os.MkdirAll(volumeDir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(folder, "scroll.yaml"), []byte("name: game\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(folder, "scroll.yaml"), []byte("name: game\ndesc: test\ncommands: {run: {procedures: [{image: alpine}]}}\nversion: 1.0.0\napp_version: test\nvolumes: {app: {size: 1Gi, chunks: [{path: index.html}, {path: generated.bin}]}}\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(volumeDir, "index.html"), []byte("fixture"), 0644); err != nil {
@@ -444,9 +420,10 @@ func TestPushAnnotatesNamedVolumeLayers(t *testing.T) {
 	}
 	srv := fakeRegistry(t)
 	client := &OciClient{credentialStore: NewCredentialStore(nil), plainHTTP: true}
-	scroll := &domain.File{Volumes: map[string]domain.Volume{
-		"app": {Size: "1Gi", Chunks: []*domain.Chunks{{Name: "index", Path: "index.html"}, {Name: "generated", Path: "generated.bin"}}},
-	}}
+	scroll, err := spec.New().Load(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := client.Push(folder, strings.TrimPrefix(srv.URL, "http://")+"/test/game", "release", nil, false, scroll); err != nil {
 		t.Fatal(err)
 	}

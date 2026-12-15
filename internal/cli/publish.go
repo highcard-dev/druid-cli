@@ -17,10 +17,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/highcard-dev/druid-cli/internal/core/domain"
+	spec "github.com/highcard-dev/scroll"
+
 	"github.com/highcard-dev/druid-cli/internal/publishapi"
 	"github.com/spf13/cobra"
-	"gopkg.in/yaml.v2"
 )
 
 func newPublishCommand() *cobra.Command {
@@ -60,10 +60,8 @@ func publishScrollUI(ctx context.Context, apiURL, token, appID, scrollPath, bund
 		return "", err
 	}
 	rootPath := filepath.Dir(scrollPath)
-	var scroll struct {
-		UI *domain.UIPackageDeclaration `yaml:"ui"`
-	}
-	if err := yaml.Unmarshal(data, &scroll); err != nil {
+	scroll, err := spec.New().Parse(data)
+	if err != nil {
 		return "", fmt.Errorf("read Scroll: %w", err)
 	}
 	if scroll.UI == nil || !strings.HasSuffix(scroll.UI.WASM, ".wasm") {
@@ -82,10 +80,10 @@ func publishScrollUI(ctx context.Context, apiURL, token, appID, scrollPath, bund
 	}
 	defer root.Close()
 	if volume := scroll.UI.Volume; volume != "" && bundleRoot == "" {
-		if !domain.ValidVolumeName(volume) {
+		if !spec.ValidVolumeName(volume) {
 			return "", fmt.Errorf("invalid UI volume %q", volume)
 		}
-		volumeRoot, err := root.OpenRoot(filepath.Join(domain.ScrollDataDir, volume))
+		volumeRoot, err := root.OpenRoot(filepath.Join(spec.ScrollDataDir, volume))
 		if err != nil {
 			return "", fmt.Errorf("open UI volume %q: %w", volume, err)
 		}
@@ -160,8 +158,8 @@ func isDeploymentPublisher(token string) bool {
 	return json.Unmarshal(payload, &claims) == nil && claims.Actor == "deployment" && claims.Aud == "druid:app-publish"
 }
 
-func uploadAppAppearance(ctx context.Context, core *publishapi.ClientWithResponses, appID string, root *os.Root, appearance domain.UIAppearance) (*publishapi.AppAppearanceInput, error) {
-	if appearance == (domain.UIAppearance{}) {
+func uploadAppAppearance(ctx context.Context, core *publishapi.ClientWithResponses, appID string, root *os.Root, appearance spec.UIAppearance) (*publishapi.AppAppearanceInput, error) {
+	if appearance == (spec.UIAppearance{}) {
 		return nil, nil
 	}
 	if err := appearance.Validate(); err != nil {

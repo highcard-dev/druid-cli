@@ -86,3 +86,21 @@ The same publisher runs inside Kubernetes with a deployment credential mounted a
 [The Operator contract](api/operator.openapi.yaml) documents the owner-facing
 routes mounted by the embedded runtime. Refresh the Core client from a running
 service with `bash scripts/refresh-publish-openapi.sh "$DRUID_API_URL/api-json"`.
+
+## Scroll file selection
+
+Use `druid validate --strict <directory>` before publishing. The CLI and runtime
+use [scroll.Service](https://github.com/highcard-dev/scroll/tree/v0.0.1) to
+resolve the same layer paths. See the [two-browser example](examples/README.md).
+
+**Omitting chunks now includes all files under data/&lt;volume&gt;/ in one layer.**
+Review the preview for local or sensitive files. Warnings do not stop a push.
+Declare `chunks: []` for an installation-only volume. Explicit paths are
+relative to the volume directory. Use forward slashes even on Windows.
+A single `path: .` includes the whole volume. Missing chunks warn because an
+installation command can generate them.
+
+Scroll YAML is strict. Unknown fields fail parsing and host environment
+variables are no longer interpolated. HTTP exposure and anonymous access are
+separate. Use `access: public` only for an intentionally public HTTP service,
+or declare specific method and path exceptions with `publicRoutes`.

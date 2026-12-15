@@ -8,7 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/highcard-dev/druid-cli/internal/core/domain"
+	spec "github.com/highcard-dev/scroll"
+
 	"github.com/highcard-dev/druid-cli/internal/core/services/registry"
 	"github.com/highcard-dev/druid-cli/internal/utils"
 	"github.com/highcard-dev/druid-cli/internal/utils/logger"
@@ -48,7 +49,7 @@ var PushCommand = &cobra.Command{
 			fullPath = args[1]
 		}
 
-		scroll, err := domain.NewScroll(fullPath)
+		scroll, err := spec.New().Load(fullPath)
 
 		if err != nil {
 			return err
@@ -100,7 +101,7 @@ var PushCommand = &cobra.Command{
 			overrides[fmt.Sprintf("gg.druid.scroll.port.%s", name)] = port
 		}
 
-		descriptor, err := ociClient.PushWithOptions(fullPath, repo, tag, overrides, pushPackMeta, &scroll.File, registry.TransferOptions{PreserveReleaseManifest: pushPreserveReleaseManifest})
+		descriptor, err := ociClient.PushWithOptions(fullPath, repo, tag, overrides, pushPackMeta, scroll, registry.TransferOptions{PreserveReleaseManifest: pushPreserveReleaseManifest})
 		if err != nil {
 			return err
 		}
