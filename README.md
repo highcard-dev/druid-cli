@@ -105,3 +105,12 @@ Scroll YAML is strict. Unknown fields fail parsing and host environment
 variables are no longer interpolated. HTTP exposure and anonymous access are
 separate. Use `access: public` only for an intentionally public HTTP service,
 or declare specific method and path exceptions with `publicRoutes`.
+
+### Discover deployment resources
+
+After login, run `druid deployments plans ARTIFACT` for plan identifiers,
+`druid deployments repositories` for private/public registry links and
+`druid deployment ID apps` for Apps linked to the deployment.
+`druid deployment ID endpoints` reports assigned URLs and effective HTTP rules.
+An assigned HTTPS URL alone grants no anonymous access. Use publicRoutes for
+intentional exceptions. Set DRUID_OPERATOR_URL for custom platforms.

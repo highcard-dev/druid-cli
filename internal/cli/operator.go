@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 
@@ -24,7 +23,7 @@ type operatorGET func(*operatorapi.Client, context.Context, operatorapi.Deployme
 
 func registerOperatorCommands(root *cobra.Command) {
 	var address string
-	root.PersistentFlags().StringVar(&address, "operator-url", os.Getenv("DRUID_OPERATOR_URL"),
+	root.PersistentFlags().StringVar(&address, "operator-url", defaultOperator(),
 		"Operator public runtime API base URL (or DRUID_OPERATOR_URL)")
 	deployment := resourceScope("deployment", "Manage a specific deployment")
 	deployment.AddCommand(newUpdateCommand(&address))

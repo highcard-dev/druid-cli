@@ -89,6 +89,7 @@ func registerPlatformCommands(root, deployment *cobra.Command) {
 		return res.Body.Close()
 	}}
 	remove.Flags().BoolVar(&purge, "purge", false, "Delete the deployment's runtime data")
+	registerDiscovery(deployments, deployment, &address)
 	deployments.AddCommand(list, summon)
 	deployment.AddCommand(remove)
 	root.AddCommand(deployments)

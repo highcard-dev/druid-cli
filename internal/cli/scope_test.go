@@ -58,6 +58,11 @@ func TestScopedCollectionsAndResourceRoutes(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		authorization := r.Header.Get("Authorization")
 		switch r.Method + " " + r.URL.Path {
+		case "GET /scrolls/v1/plans", "GET /core/v1/registry/repositories", "GET /engine/api/v1/deployment/game/endpoints":
+			if authorization != "Bearer owner-jwt" {
+				t.Error("expected token")
+			}
+			fmt.Fprint(w, "[]")
 		case "GET /engine/api/v1/deployments":
 			if authorization != "Bearer owner-session" {
 				t.Error("deployment list requires the saved login")
@@ -128,6 +133,9 @@ func TestScopedCollectionsAndResourceRoutes(t *testing.T) {
 		{[]string{"app", "example", "visibility", "public", "--api-url", server.URL + "/core"}, "{}\n"},
 		{[]string{"deployments", "summon", "ref", "--plan", "standard", "--platform-url", server.URL}, "game\n"},
 		{[]string{"deployment", "game", "delete", "--purge", "--platform-url", server.URL}, ""},
+		{[]string{"deployments", "plans", "a/b:c", "--platform-url", server.URL}, "[]\n"},
+		{[]string{"deployments", "repositories", "--platform-url", server.URL}, "[]\n"},
+		{[]string{"deployment", "game", "endpoints", "--platform-url", server.URL}, "[]\n"},
 		{[]string{"deployment", "game", "console", "list", "--operator-url", server.URL}, "{}\n"},
 		{[]string{"deployment", "game", "health", "--operator-url", server.URL}, "{}\n"},
 		{[]string{"deployment", "game", "inspect", "--operator-url", server.URL}, "{}\n"},
