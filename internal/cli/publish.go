@@ -55,6 +55,57 @@ func publishScrollUI(ctx context.Context, apiURL, token, appID, scrollPath, bund
 		return "", errors.New("set DRUID_API_TOKEN to a Druid bearer token")
 	}
 
+	return withBundle(scrollPath, bundleRoot, func(scroll *spec.Definition, root *os.Root, files map[string]struct{}) (string, error) {
+		var err error
+		httpClient := newAPIHTTPClient(15 * time.Minute)
+		core, err := publishapi.NewClientWithResponses(apiURL, publishapi.WithHTTPClient(httpClient),
+			publishapi.WithRequestEditorFn(bearerAuthorization(token)))
+		if err != nil {
+			return "", err
+		}
+		var appearance *publishapi.AppAppearanceInput
+		if scroll.UI.Appearance != nil && !isDeploymentPublisher(token) {
+			appearance, err = uploadAppAppearance(ctx, core, appID, root, *scroll.UI.Appearance)
+			if err != nil {
+				return "", err
+			}
+		}
+		fmt.Fprintln(os.Stderr, "Declaring bundle")
+		draft, err := core.DeclareAppBundleWithResponse(ctx, appID, publishapi.DeclareUiBundleInput{
+			WasmPath: scroll.UI.WASM,
+			Assets:   append([]string{}, scroll.UI.Assets...),
+		})
+		if err != nil {
+			return "", fmt.Errorf("declare UI bundle: %w", err)
+		}
+		if draft.JSON201 == nil {
+			return "", fmt.Errorf("declare UI bundle: Core returned %s", draft.Status())
+		}
+		if err := uploadBundle(ctx, httpClient, root, files, draft.JSON201.Uploads); err != nil {
+			return "", err
+		}
+
+		fmt.Fprintln(os.Stderr, "Verifying and activating revision")
+		var published *publishapi.PublishAppBundleResponse
+		if appearance == nil {
+			published, err = core.PublishAppBundleWithBodyWithResponse(ctx, appID, draft.JSON201.BundleVersion.String(), "", nil)
+		} else {
+			published, err = core.PublishAppBundleWithResponse(ctx, appID, draft.JSON201.BundleVersion.String(), *appearance)
+		}
+		if err != nil {
+			return "", fmt.Errorf("finalize UI bundle: %w", err)
+		}
+		if published.JSON200 == nil {
+			return "", fmt.Errorf("finalize UI bundle: Core returned %s", published.Status())
+		}
+		if published.JSON200.WasmUrl == nil {
+			return "", errors.New("Core returned an unpublished revision")
+		}
+		return *published.JSON200.WasmUrl, nil
+	})
+}
+
+func withBundle(scrollPath, bundleRoot string, run func(*spec.Definition, *os.Root, map[string]struct{}) (string, error)) (string, error) {
 	data, err := os.ReadFile(scrollPath)
 	if err != nil {
 		return "", err
@@ -96,49 +147,47 @@ func publishScrollUI(ctx context.Context, apiURL, token, appID, scrollPath, bund
 		return "", err
 	}
 
-	httpClient := newAPIHTTPClient(15 * time.Minute)
-	core, err := publishapi.NewClientWithResponses(apiURL, publishapi.WithHTTPClient(httpClient),
-		publishapi.WithRequestEditorFn(bearerAuthorization(token)))
+	f, err := root.Open(scroll.UI.WASM)
 	if err != nil {
 		return "", err
 	}
-	var appearance *publishapi.AppAppearanceInput
-	if scroll.UI.Appearance != nil && !isDeploymentPublisher(token) {
-		appearance, err = uploadAppAppearance(ctx, core, appID, root, *scroll.UI.Appearance)
-		if err != nil {
+	defer f.Close()
+	var header [8]byte
+	if _, err := io.ReadFull(f, header[:]); err != nil || (string(header[:]) != "\x00asm\x01\x00\x00\x00" && string(header[:]) != "\x00asm\x0d\x00\x01\x00") {
+		return "", errors.New("invalid WASM header")
+	}
+	if a := scroll.UI.Appearance; a != nil {
+		if err := a.Validate(); err != nil {
 			return "", err
 		}
+		for _, image := range []struct {
+			name  string
+			limit int64
+		}{{a.Icon, 1 << 20}, {a.Wallpaper, 8 << 20}} {
+			if image.name == "" {
+				continue
+			}
+			info, err := root.Stat(image.name)
+			if err != nil || !info.Mode().IsRegular() || info.Size() < 1 || info.Size() > image.limit {
+				return "", fmt.Errorf("missing or invalid appearance file %q", image.name)
+			}
+		}
 	}
-	draft, err := core.DeclareAppBundleWithResponse(ctx, appID, publishapi.DeclareUiBundleInput{
-		WasmPath: scroll.UI.WASM,
-		Assets:   append([]string{}, scroll.UI.Assets...),
-	})
-	if err != nil {
-		return "", fmt.Errorf("declare UI bundle: %w", err)
-	}
-	if draft.JSON201 == nil {
-		return "", fmt.Errorf("declare UI bundle: Core returned %s", draft.Status())
-	}
-	if err := uploadBundle(ctx, httpClient, root, files, draft.JSON201.Uploads); err != nil {
-		return "", err
-	}
+	return run(scroll, root, files)
+}
 
-	var published *publishapi.PublishAppBundleResponse
-	if appearance == nil {
-		published, err = core.PublishAppBundleWithBodyWithResponse(ctx, appID, draft.JSON201.BundleVersion.String(), "", nil)
-	} else {
-		published, err = core.PublishAppBundleWithResponse(ctx, appID, draft.JSON201.BundleVersion.String(), *appearance)
-	}
-	if err != nil {
-		return "", fmt.Errorf("finalize UI bundle: %w", err)
-	}
-	if published.JSON200 == nil {
-		return "", fmt.Errorf("finalize UI bundle: Core returned %s", published.Status())
-	}
-	if published.JSON200.WasmUrl == nil {
-		return "", errors.New("Core returned an unpublished revision")
-	}
-	return *published.JSON200.WasmUrl, nil
+func validateCommand() *cobra.Command {
+	var manifest, dir string
+	cmd := &cobra.Command{Use: "validate", Args: cobra.NoArgs, Short: "Check a local App bundle without login or network", RunE: func(cmd *cobra.Command, _ []string) error {
+		_, err := withBundle(manifest, dir, func(scroll *spec.Definition, _ *os.Root, files map[string]struct{}) (string, error) {
+			return "", json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]any{"wasmPath": scroll.UI.WASM, "assets": scroll.UI.Assets, "files": len(files)})
+		})
+		return err
+	}}
+	cmd.Flags().StringVar(&manifest, "scroll", "scroll.yaml", "App manifest")
+	cmd.Flags().StringVar(&dir, "bundle-root", "", "Bundle directory")
+	return cmd
+
 }
 
 // This only selects the client flow. Core verifies the signature and authorizes every request.
@@ -248,7 +297,8 @@ func uploadBundle(ctx context.Context, client *http.Client, root *os.Root, files
 			return fmt.Errorf("invalid upload URL for %q", upload.Path)
 		}
 	}
-	for _, upload := range uploads {
+	for index, upload := range uploads {
+		fmt.Fprintf(os.Stderr, "Uploading %d/%d %q\n", index+1, len(uploads), upload.Path)
 		if err := putBundleFile(ctx, client, root, upload); err != nil {
 			return err
 		}

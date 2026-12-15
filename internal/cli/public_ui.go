@@ -67,6 +67,7 @@ func registerPublicUICommands(root *cobra.Command) {
 		apiCommand("explore", "List published public Apps", 0, false, func(c *publishapi.Client, cmd *cobra.Command, _ []string) (*http.Response, error) {
 			return c.ExploreApps(cmd.Context())
 		}))
+	apps.AddCommand(validateCommand())
 	app.AddCommand(newPublishCommand(),
 		apiCommand("show", "Show an App and its active bundle", 0, true, func(c *publishapi.Client, cmd *cobra.Command, _ []string) (*http.Response, error) {
 			return c.GetApp(cmd.Context(), resourceID(cmd))

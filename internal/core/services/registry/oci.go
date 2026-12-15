@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -124,18 +125,18 @@ func (c *OciClient) GetRepo(repoUrl string) (*remote.Repository, error) {
 		return repo, nil
 	}
 	if managed && c.sessionToken != nil {
-		repo.Client = &auth.Client{Client: httpClient, Cache: auth.NewCache(), Credential: func(ctx context.Context, host string) (auth.Credential, error) {
+		repo.Client = &renewingClient{client: auth.Client{Client: httpClient, Cache: auth.NewCache(), Credential: func(ctx context.Context, host string) (auth.Credential, error) {
 			if host != c.sessionHost {
 				return auth.EmptyCredential, nil
 			}
 			token, err := c.sessionToken(ctx, repo.Reference.Repository)
 			return auth.Credential{AccessToken: token}, err
-		}}
+		}}}
 		return repo, nil
 	}
 	cred, _ := c.credentialStore.CredentialForRepo(repoUrl)
 	if cred.Username == "" || cred.Password == "" {
-		logger.Log().Warn("No registry credentials found for " + repoUrl + ". Trying to pull anonymously")
+		logger.Log().Debug("No configured registry credentials")
 		if c.httpClient != nil {
 			repo.Client = &auth.Client{
 				Client: httpClient,
@@ -418,7 +419,11 @@ func pushBlobWithRetry(ctx context.Context, src content.Fetcher, dst *remote.Rep
 				zap.Duration("backoff", backoff),
 				zap.Error(err),
 			)
-			time.Sleep(backoff)
+			select {
+			case <-ctx.Done():
+				return false, ctx.Err()
+			case <-time.After(backoff):
+			}
 		}
 	}
 	return false, fmt.Errorf("failed after %d attempts: %w", maxRetries+1, lastErr)
@@ -601,4 +606,29 @@ func (c *OciClient) PushCategory(dir string, repo string, category string) (v1.D
 		return v1.Descriptor{}, err
 	}
 	return c.uploadPlan(ctx, repoInstance, "druid-category--"+category, nil, plan)
+}
+
+// Invalidate the challenged credential for subsequent requests. Streaming
+// uploads must be reopened by pushBlobWithRetry, never replayed mid-stream.
+type renewingClient struct {
+	mu     sync.Mutex
+	client auth.Client
+}
+
+func (c *renewingClient) Do(req *http.Request) (*http.Response, error) {
+	c.mu.Lock()
+	client := c.client
+	c.mu.Unlock()
+	res, err := client.Do(req)
+	if err == nil && res.StatusCode == http.StatusUnauthorized {
+		c.mu.Lock()
+		c.client.Cache = auth.NewCache()
+		c.mu.Unlock()
+		if req.Body == nil && (req.Method == http.MethodGet || req.Method == http.MethodHead) {
+			res.Body.Close()
+			client.Cache = auth.NewCache()
+			return client.Do(req.Clone(req.Context()))
+		}
+	}
+	return res, err
 }

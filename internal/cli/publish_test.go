@@ -61,7 +61,7 @@ func TestPublishUsesLocalScrollAndUploadsBeforeFinalize(t *testing.T) {
 			}
 			for name, contents := range map[string]string{
 				"scroll.yaml":                                ui,
-				filepath.Join(bundleRoot, wasm):              "wasm bytes",
+				filepath.Join(bundleRoot, wasm):              "\x00asm\x01\x00\x00\x00",
 				filepath.Join(bundleRoot, asset):             "asset bytes",
 				filepath.Join(bundleRoot, "public/icon.png"): "icon",
 				filepath.Join(bundleRoot, "public/wall.png"): "wallpaper",
@@ -117,7 +117,7 @@ func TestPublishUsesLocalScrollAndUploadsBeforeFinalize(t *testing.T) {
 						t.Error("invalid direct upload request")
 					}
 					body, err := io.ReadAll(r.Body)
-					wantType, wantBody := "application/wasm", "wasm bytes"
+					wantType, wantBody := "application/wasm", "\x00asm\x01\x00\x00\x00"
 					if strings.HasSuffix(r.URL.Path, ".png") {
 						wantType, wantBody = "image/png", "asset bytes"
 					}
@@ -165,5 +165,16 @@ func TestPublishUsesLocalScrollAndUploadsBeforeFinalize(t *testing.T) {
 				t.Fatalf("got calls %v, want %v", calls, test.want)
 			}
 		})
+	}
+}
+
+func TestEndpointOrigin(t *testing.T) {
+	for _, path := range []string{"//host", "https://host", "/\\host", "x"} {
+		if _, err := externalURL("https://assigned.test", path); err == nil {
+			t.Fatal(path)
+		}
+	}
+	if target, err := externalURL("https://assigned.test", "/health?a=1"); err != nil || target != "https://assigned.test/health?a=1" {
+		t.Fatal(target, err)
 	}
 }

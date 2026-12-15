@@ -114,3 +114,9 @@ After login, run `druid deployments plans ARTIFACT` for plan identifiers,
 `druid deployment ID endpoints` reports assigned URLs and effective HTTP rules.
 An assigned HTTPS URL alone grants no anonymous access. Use publicRoutes for
 intentional exceptions. Set DRUID_OPERATOR_URL for custom platforms.
+
+Use `druid apps validate --scroll scroll.yaml` offline to check the WASM header,
+asset paths, file presence and appearance before `druid app ID publish`.
+This does not compile or execute the WASM. Upload stages go to stderr.
+After deployment use `druid deployment ID verify-endpoint http /health`.
+This is an anonymous GET without redirect following. Repeat for each public path.
