@@ -190,14 +190,14 @@ func TestPushDataChunkPathNotDoubled(t *testing.T) {
 	}
 	if err := os.WriteFile(
 		filepath.Join(relFolder, "scroll.yaml"),
-		[]byte("name: test\ndesc: test\ncommands: {run: {procedures: [{image: alpine}]}}\nversion: 0.1.0\napp_version: \"1.17\"\n"),
+		[]byte("name: test\ndesc: test\ncommands: {run: {procedures: [{image: alpine}]}}\nversion: 0.1.0\napp_version: \"1.17\"\nvolumes: {game: {size: 1Gi}}\n"),
 		0644,
 	); err != nil {
 		t.Fatal(err)
 	}
 
 	// Create a data directory with a file – this is the path that was doubled.
-	dataDir := filepath.Join(relFolder, "data")
+	dataDir := filepath.Join(relFolder, "data", "game")
 	if err := os.MkdirAll(dataDir, 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -266,11 +266,11 @@ func TestPushPullExecutableDataChunkPreservesMode(t *testing.T) {
 	registryHost := strings.TrimPrefix(srv.URL, "http://")
 
 	relFolder := filepath.Join("scrolls", "lgsm", "arkserver")
-	dataDir := filepath.Join(relFolder, "data")
+	dataDir := filepath.Join(relFolder, "data", "game")
 	if err := os.MkdirAll(dataDir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(relFolder, "scroll.yaml"), []byte("name: test\ndesc: test\ncommands: {run: {procedures: [{image: alpine}]}}\nversion: 0.1.0\napp_version: arkserver\nchunks: [{path: arkserver}]\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(relFolder, "scroll.yaml"), []byte("name: test\ndesc: test\ncommands: {run: {procedures: [{image: alpine}]}}\nversion: 0.1.0\napp_version: arkserver\nvolumes: {game: {size: 1Gi, chunks: [{path: arkserver}]}}\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dataDir, "arkserver"), []byte("#!/bin/sh\n"), 0755); err != nil {
@@ -296,7 +296,7 @@ func TestPushPullExecutableDataChunkPreservesMode(t *testing.T) {
 		t.Fatalf("Pull failed unexpectedly: %v", err)
 	}
 
-	info, err := os.Stat(filepath.Join(pullDir, "data", "arkserver"))
+	info, err := os.Stat(filepath.Join(pullDir, "data", "game", "arkserver"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,15 +319,15 @@ func TestPreserveReleaseManifestRoundTrip(t *testing.T) {
 	}
 	client := &OciClient{credentialStore: NewCredentialStore(nil), plainHTTP: true}
 	repo := registryHost + "/test/preserve-release"
-	if err := os.MkdirAll(filepath.Join(folder, "data"), 0755); err != nil {
+	if err := os.MkdirAll(filepath.Join(folder, "data", "game"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"declared.txt", "runtime-created.txt"} {
-		if err := os.WriteFile(filepath.Join(folder, "data", name), []byte(name), 0644); err != nil {
+		if err := os.WriteFile(filepath.Join(folder, "data", "game", name), []byte(name), 0644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	scrollFile := &spec.Definition{Chunks: []*spec.Chunks{{Name: "declared", Path: "declared.txt"}}}
+	scrollFile := &spec.Definition{Volumes: map[string]spec.Volume{"game": {Size: "1Gi", Chunks: []*spec.Chunks{{Name: "declared", Path: "declared.txt"}}}}}
 	if _, err := client.PushWithOptions(folder, repo, "backup", nil, false, scrollFile, TransferOptions{PreserveReleaseManifest: true}); err != nil {
 		t.Fatalf("push backup: %v", err)
 	}
@@ -343,7 +343,7 @@ func TestPreserveReleaseManifestRoundTrip(t *testing.T) {
 		t.Fatalf("restored release manifest = %s, want %s", got, want)
 	}
 	for _, name := range []string{"declared.txt", "runtime-created.txt"} {
-		got, err := os.ReadFile(filepath.Join(pullDir, "data", name))
+		got, err := os.ReadFile(filepath.Join(pullDir, "data", "game", name))
 		if err != nil || string(got) != name {
 			t.Fatalf("backup omitted runtime data %s: %s (%v)", name, got, err)
 		}

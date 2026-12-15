@@ -90,7 +90,7 @@ service with `bash scripts/refresh-publish-openapi.sh "$DRUID_API_URL/api-json"`
 ## Scroll file selection
 
 Use `druid validate --strict <directory>` before publishing. The CLI and runtime
-use [scroll.Service](https://github.com/highcard-dev/scroll/tree/v0.0.1) to
+use [scroll.Service](https://github.com/highcard-dev/scroll/tree/v0.0.2) to
 resolve the same layer paths. See the [two-browser example](examples/README.md).
 
 **Omitting chunks now includes all files under data/&lt;volume&gt;/ in one layer.**
@@ -100,6 +100,7 @@ relative to the volume directory. Use forward slashes even on Windows.
 A single `path: .` includes the whole volume. Missing chunks warn because an
 installation command can generate them.
 
+Every mount and UI package must name a declared volume. Top-level `chunks` is invalid.
 Scroll YAML is strict. Unknown fields fail parsing and host environment
 variables are no longer interpolated. HTTP exposure and anonymous access are
 separate. Use `access: public` only for an intentionally public HTTP service,
