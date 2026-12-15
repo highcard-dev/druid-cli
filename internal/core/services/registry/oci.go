@@ -623,10 +623,10 @@ func (c *renewingClient) Do(req *http.Request) (*http.Response, error) {
 	if err == nil && res.StatusCode == http.StatusUnauthorized {
 		c.mu.Lock()
 		c.client.Cache = auth.NewCache()
+		client.Cache = c.client.Cache
 		c.mu.Unlock()
 		if req.Body == nil && (req.Method == http.MethodGet || req.Method == http.MethodHead) {
 			res.Body.Close()
-			client.Cache = auth.NewCache()
 			return client.Do(req.Clone(req.Context()))
 		}
 	}
