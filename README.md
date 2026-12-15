@@ -120,3 +120,5 @@ asset paths, file presence and appearance before `druid app ID publish`.
 This does not compile or execute the WASM. Upload stages go to stderr.
 After deployment use `druid deployment ID verify-endpoint http /health`.
 This is an anonymous GET without redirect following. Repeat for each public path.
+Validation decodes PNGs and checks icon and wallpaper dimensions. File upload
+progress reports bytes sent, waiting for storage, and periods without activity.

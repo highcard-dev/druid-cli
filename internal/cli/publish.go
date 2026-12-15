@@ -1,11 +1,13 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image/png"
 	"io"
 	"io/fs"
 	"mime"
@@ -14,7 +16,9 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	spec "github.com/highcard-dev/scroll"
@@ -171,9 +175,38 @@ func withBundle(scrollPath, bundleRoot string, run func(*spec.Definition, *os.Ro
 			if err != nil || !info.Mode().IsRegular() || info.Size() < 1 || info.Size() > image.limit {
 				return "", fmt.Errorf("missing or invalid appearance file %q", image.name)
 			}
+			if err := checkPNG(root, image.name, image.limit, image.name == a.Icon); err != nil {
+				return "", err
+			}
 		}
 	}
 	return run(scroll, root, files)
+}
+
+func checkPNG(root *os.Root, name string, limit int64, icon bool) error {
+	file, err := root.Open(name)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	raw, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err != nil || int64(len(raw)) > limit {
+		return fmt.Errorf("invalid image %q", name)
+	}
+	cfg, err := png.DecodeConfig(bytes.NewReader(raw))
+	if err != nil {
+		return fmt.Errorf("%q must be a PNG: %w", name, err)
+	}
+	if icon && (cfg.Width != cfg.Height || cfg.Width < 64 || cfg.Width > 512) {
+		return fmt.Errorf("icon must be square and 64–512 pixels wide")
+	}
+	if !icon && (cfg.Width <= cfg.Height || cfg.Width > 3840 || cfg.Height > 2160) {
+		return fmt.Errorf("wallpaper must be landscape and at most 3840 × 2160 pixels")
+	}
+	if _, err := png.Decode(bytes.NewReader(raw)); err != nil {
+		return fmt.Errorf("invalid PNG %q: %w", name, err)
+	}
+	return nil
 }
 
 func validateCommand() *cobra.Command {
@@ -264,11 +297,25 @@ func uploadAppearanceImage(ctx context.Context, core *publishapi.ClientWithRespo
 	return *response.JSON201, nil
 }
 
+var bundlePath = regexp.MustCompile(`^[\p{L}\p{M}\p{N}._~@+ /-]+$`)
+
+func validBundlePath(name string) bool {
+	if len(name) > 512 || !fs.ValidPath(name) || name == "." || !bundlePath.MatchString(name) {
+		return false
+	}
+	for _, part := range strings.Split(name, "/") {
+		if strings.TrimSpace(part) != part {
+			return false
+		}
+	}
+	return true
+}
+
 func checkBundleFiles(root *os.Root, paths []string) (map[string]struct{}, error) {
 	files := make(map[string]struct{}, len(paths))
 	for _, name := range paths {
 		_, duplicate := files[name]
-		if !fs.ValidPath(name) || name == "." || strings.ContainsRune(name, '\\') || duplicate {
+		if !validBundlePath(name) || duplicate {
 			return nil, fmt.Errorf("invalid or duplicate bundle path %q", name)
 		}
 		info, err := root.Stat(filepath.FromSlash(name))
@@ -329,7 +376,12 @@ func putBundleFile(ctx context.Context, client *http.Client, root *os.Root, uplo
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("declared bundle path %q is not a regular file", upload.Path)
 	}
-	var body io.Reader = file
+	var sent atomic.Int64
+	var body io.Reader = io.TeeReader(file, uploadCounter{&sent})
+	progress, stop := context.WithCancel(ctx)
+	defer stop()
+	go watchUpload(progress, upload.Path, info.Size(), &sent)
+
 	if info.Size() == 0 {
 		body = http.NoBody
 	}
@@ -361,4 +413,33 @@ func putBundleFile(ctx context.Context, client *http.Client, root *os.Root, uplo
 		return fmt.Errorf("upload %q: storage returned %s", upload.Path, response.Status)
 	}
 	return nil
+}
+
+type uploadCounter struct{ bytes *atomic.Int64 }
+
+func (c uploadCounter) Write(data []byte) (int, error) {
+	c.bytes.Add(int64(len(data)))
+	return len(data), nil
+}
+
+func watchUpload(ctx context.Context, name string, size int64, sent *atomic.Int64) {
+	tick := time.NewTicker(5 * time.Second)
+	defer tick.Stop()
+	var previous int64
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			done := sent.Load()
+			state := "transferring"
+			if done == size {
+				state = "waiting for storage response"
+			} else if done == previous {
+				state = "no transfer in the last 5s"
+			}
+			fmt.Fprintf(os.Stderr, "%q: %d/%d bytes (%s)\n", name, done, size, state)
+			previous = done
+		}
+	}
 }

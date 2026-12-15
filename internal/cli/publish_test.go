@@ -1,8 +1,11 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"image"
+	"image/png"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +20,14 @@ import (
 
 func TestPublishUsesLocalScrollAndUploadsBeforeFinalize(t *testing.T) {
 	const version = "a1111111-1111-4111-8111-111111111111"
+	fixturePNG := func(width, height int) string {
+		var b bytes.Buffer
+		if err := png.Encode(&b, image.NewRGBA(image.Rect(0, 0, width, height))); err != nil {
+			t.Fatal(err)
+		}
+		return b.String()
+	}
+	images := map[string]string{"icon": fixturePNG(64, 64), "wallpaper": fixturePNG(160, 90)}
 	const wasm = "public/game.wasm"
 	const imageID = "a0000000-0000-4000-8000-000000000001"
 	const appearance = "  appearance:\n    accentColor: \"#123456\"\n    icon: public/icon.png\n    wallpaper: public/wall.png\n"
@@ -63,8 +74,8 @@ func TestPublishUsesLocalScrollAndUploadsBeforeFinalize(t *testing.T) {
 				"scroll.yaml":                                ui,
 				filepath.Join(bundleRoot, wasm):              "\x00asm\x01\x00\x00\x00",
 				filepath.Join(bundleRoot, asset):             "asset bytes",
-				filepath.Join(bundleRoot, "public/icon.png"): "icon",
-				filepath.Join(bundleRoot, "public/wall.png"): "wallpaper",
+				filepath.Join(bundleRoot, "public/icon.png"): images["icon"],
+				filepath.Join(bundleRoot, "public/wall.png"): images["wallpaper"],
 			} {
 				local := filepath.Join(dir, filepath.FromSlash(name))
 				if err := os.MkdirAll(filepath.Dir(local), 0755); err != nil {
@@ -86,7 +97,7 @@ func TestPublishUsesLocalScrollAndUploadsBeforeFinalize(t *testing.T) {
 					calls = append(calls, kind)
 					body, err := io.ReadAll(r.Body)
 					if r.Method != http.MethodPost || r.Header.Get("Authorization") != "Bearer "+token ||
-						r.Header.Get("Content-Type") != "image/png" || err != nil || string(body) != kind {
+						r.Header.Get("Content-Type") != "image/png" || err != nil || string(body) != images[kind] {
 						t.Errorf("invalid appearance upload for %s", kind)
 					}
 					w.Header().Set("Content-Type", "application/json")
@@ -176,5 +187,27 @@ func TestEndpointOrigin(t *testing.T) {
 	}
 	if target, err := externalURL("https://assigned.test", "/health?a=1"); err != nil || target != "https://assigned.test/health?a=1" {
 		t.Fatal(target, err)
+	}
+}
+
+func TestLocalValidationRejectsInvalidBundle(t *testing.T) {
+	dir := t.TempDir()
+	manifest := filepath.Join(dir, "scroll.yaml")
+	for _, test := range []struct{ wasm, extra, reason string }{
+		{"not wasm", "", "WASM header"},
+		{"\x00asm\x01\x00\x00\x00", "  assets: [missing.txt]", "missing.txt"},
+		{"\x00asm\x01\x00\x00\x00", "  assets: ['bad?.txt']", "invalid or duplicate"},
+		{"\x00asm\x01\x00\x00\x00", "  appearance: {icon: bad.png}", "must be a PNG"},
+	} {
+		for name, data := range map[string]string{manifest: "ui:\n  wasm: app.wasm\n" + test.extra + "\n", filepath.Join(dir, "app.wasm"): test.wasm, filepath.Join(dir, "bad.png"): "invalid"} {
+			if err := os.WriteFile(name, []byte(data), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cmd := validateCommand()
+		cmd.SetArgs([]string{"--scroll", manifest})
+		if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), test.reason) {
+			t.Fatalf("expected %q, got %v", test.reason, err)
+		}
 	}
 }
