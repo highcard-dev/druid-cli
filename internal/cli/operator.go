@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -238,4 +239,15 @@ func writeAPIJSON(out io.Writer, response *http.Response, requestError error) er
 	pretty.WriteByte('\n')
 	_, err = pretty.WriteTo(out)
 	return err
+}
+
+func defaultOperator(platform string) string {
+	if value := os.Getenv("DRUID_OPERATOR_URL"); value != "" {
+		return value
+	}
+	switch strings.TrimRight(platform, "/") {
+	case "https://api-selfhosted.druid.gg":
+		return "https://deployments.druid.gg"
+	}
+	return ""
 }

@@ -102,15 +102,8 @@ installation command can generate them.
 
 Every mount and UI package must name a declared volume. Top-level `chunks` is invalid.
 Scroll YAML is strict. Unknown fields fail parsing and host environment
-variables are no longer interpolated. HTTP exposure and anonymous access are
-separate. Use `access: public` only for an intentionally public HTTP service,
-or declare specific method and path exceptions with `publicRoutes`.
-
-### Discover deployment resources
-
-After login, run `druid deployments plans ARTIFACT` for plan identifiers,
-`druid deployments repositories` for private/public registry links and
-`druid deployment ID apps` for Apps linked to the deployment.
-`druid deployment ID endpoints` reports assigned URLs and effective HTTP rules.
-An assigned HTTPS URL alone grants no anonymous access. Use publicRoutes for
-intentional exceptions. Set DRUID_OPERATOR_URL for custom platforms.
+variables are never interpolated. Set `internal: true` to suppress the external
+endpoint. HTTP requires authentication unless a `publicRoutes` rule matches.
+Omit the method only to allow every verb. A methodless `PathPrefix` of `/`
+makes every HTTP request public. Remove the retired `visibility` and `access`
+fields before validation. Set DRUID_OPERATOR_URL for custom platforms.

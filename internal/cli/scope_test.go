@@ -58,11 +58,6 @@ func TestScopedCollectionsAndResourceRoutes(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		authorization := r.Header.Get("Authorization")
 		switch r.Method + " " + r.URL.Path {
-		case "GET /scrolls/v1/plans", "GET /core/v1/registry/repositories", "GET /engine/api/v1/deployment/game/endpoints":
-			if authorization != "Bearer owner-jwt" {
-				t.Error("expected token")
-			}
-			fmt.Fprint(w, "[]")
 		case "GET /engine/api/v1/deployments":
 			if authorization != "Bearer owner-session" {
 				t.Error("deployment list requires the saved login")
@@ -133,9 +128,6 @@ func TestScopedCollectionsAndResourceRoutes(t *testing.T) {
 		{[]string{"app", "example", "visibility", "public", "--api-url", server.URL + "/core"}, "{}\n"},
 		{[]string{"deployments", "summon", "ref", "--plan", "standard", "--platform-url", server.URL}, "game\n"},
 		{[]string{"deployment", "game", "delete", "--purge", "--platform-url", server.URL}, ""},
-		{[]string{"deployments", "plans", "a/b:c", "--platform-url", server.URL}, "[]\n"},
-		{[]string{"deployments", "repositories", "--platform-url", server.URL}, "[]\n"},
-		{[]string{"deployment", "game", "endpoints", "--platform-url", server.URL}, "[]\n"},
 		{[]string{"deployment", "game", "console", "list", "--operator-url", server.URL}, "{}\n"},
 		{[]string{"deployment", "game", "health", "--operator-url", server.URL}, "{}\n"},
 		{[]string{"deployment", "game", "inspect", "--operator-url", server.URL}, "{}\n"},
@@ -165,17 +157,11 @@ func TestOperatorFollowsSelectedPlatform(t *testing.T) {
 	}
 }
 
-func TestLinkedApps(t *testing.T) {
-	t.Setenv("DRUID_API_TOKEN", "fixture")
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/core/v1/apps/mine" {
-			t.Errorf("path %s", r.URL.Path)
+func TestNoDiscoveryCommands(t *testing.T) {
+	for _, path := range [][]string{{"deployments", "plans"}, {"deployments", "repositories"}, {"deployment", "apps"}, {"deployment", "endpoints"}} {
+		cmd, _, _ := RootCmd.Find(path)
+		if cmd != nil && cmd.Name() == path[1] {
+			t.Fatalf("unexpected command %v", path)
 		}
-		fmt.Fprint(w, `[{"deploymentId":"game","id":"a"},{"deploymentId":"other","id":"b"},{"deploymentId":null,"id":"c"}]`)
-	}))
-	defer server.Close()
-	out, err := runScopedCommand(t, "deployment", "game", "apps", "--platform-url", server.URL)
-	if err != nil || out != "[{\"deploymentId\":\"game\",\"id\":\"a\"}]\n" {
-		t.Fatalf("unexpected results %q %v", out, err)
 	}
 }
