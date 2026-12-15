@@ -107,3 +107,12 @@ endpoint. HTTP requires authentication unless a `publicRoutes` rule matches.
 Omit the method only to allow every verb. A methodless `PathPrefix` of `/`
 makes every HTTP request public. Remove the retired `visibility` and `access`
 fields before validation. Set DRUID_OPERATOR_URL for custom platforms.
+
+### Validate an MCP server
+
+Declare a fixed port such as `{name: tools, protocol: mcp, port: 8000}` under
+`ports`. Run `druid validate --strict .` to check the package and see the HTTP
+binding, path (default `/mcp`) and POST access. A public GET health check
+leaves MCP owner-only. Use `mcpPath: /tools` for a custom path. Internal
+ports have no assigned endpoint. Keep this metadata in scroll.yaml when
+pushing the artifact. Directory publication is a separate dashboard action.

@@ -59,6 +59,17 @@ var ValidateCmd = &cobra.Command{
 			return fmt.Errorf("failed to validate scroll: %w", err)
 		}
 
+		for _, p := range scroll.Ports {
+			if path, public := p.MCPEndpoint(); path != "" {
+				access := "owner-only"
+				if p.Internal {
+					access = "internal"
+				} else if public {
+					access = "anonymous POST"
+				}
+				fmt.Fprintf(cmd.OutOrStdout(), "MCP %s %s :%d%s (%s)\n", p.Name, p.Transport(), p.Port, path, access)
+			}
+		}
 		fmt.Println("Scroll validated successfully.")
 		return nil
 	},

@@ -35,6 +35,8 @@ github.com/gorilla/websocket v1.5.4-0.20250319132907-e064f32e3674 h1:JeSE6pjso5T
 github.com/gorilla/websocket v1.5.4-0.20250319132907-e064f32e3674/go.mod h1:r4w70xmWCQKmi1ONH4KIaBptdivuRPyosB9RmPlGEwA=
 github.com/highcard-dev/scroll v0.0.3 h1:2sRlFQt8V3NaOve78xHIT80u98pxCzM2dcWvvXAzMEA=
 github.com/highcard-dev/scroll v0.0.3/go.mod h1:HRIW6ZmR1o7rQxUavxV1X0gV6gzh+abYdzY9vvXd1qU=
+github.com/highcard-dev/scroll v0.0.4-0.20261215233421-ad6964dbc28e h1:2l7fPZDW32ibOl2HR+MgAToEN/uJ0zTPEjG179kitf0=
+github.com/highcard-dev/scroll v0.0.4-0.20261215233421-ad6964dbc28e/go.mod h1:HRIW6ZmR1o7rQxUavxV1X0gV6gzh+abYdzY9vvXd1qU=
 github.com/inconshreveable/mousetrap v1.1.0 h1:wN+x4NVGpMsO7ErUn/mUI3vEoE6Jt13X2s0bqwp9tc8=
 github.com/inconshreveable/mousetrap v1.1.0/go.mod h1:vpF70FUmC8bwa3OWnCshd2FqLfsEA9PFc4w1p2J65bw=
 github.com/invopop/jsonschema v0.13.0 h1:KvpoAJWEjR3uD9Kbm2HWJmqsEaHt8lBUpd0qHcIi21E=
