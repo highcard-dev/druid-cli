@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/base64"
@@ -151,14 +152,12 @@ func withBundle(scrollPath, bundleRoot string, run func(*spec.Definition, *os.Ro
 		return "", err
 	}
 
-	f, err := root.Open(scroll.UI.WASM)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	var header [8]byte
-	if _, err := io.ReadFull(f, header[:]); err != nil || (string(header[:]) != "\x00asm\x01\x00\x00\x00" && string(header[:]) != "\x00asm\x0d\x00\x01\x00") {
-		return "", errors.New("invalid WASM header")
+	for _, file := range paths {
+		if strings.HasSuffix(file, ".wasm") {
+			if err := checkWasmFile(root, file); err != nil {
+				return "", fmt.Errorf("%s: %w", file, err)
+			}
+		}
 	}
 	if a := scroll.UI.Appearance; a != nil {
 		if err := a.Validate(); err != nil {
@@ -181,6 +180,48 @@ func withBundle(scrollPath, bundleRoot string, run func(*spec.Definition, *os.Ro
 		}
 	}
 	return run(scroll, root, files)
+}
+
+// Check framing for both core modules and components without loading an
+// entire guest into memory. The host validates instructions when compiling.
+func checkWasmFile(root *os.Root, name string) error {
+	f, err := root.Open(name)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	r := bufio.NewReader(f)
+	var header [8]byte
+	if _, err := io.ReadFull(r, header[:]); err != nil || (string(header[:]) != "\x00asm\x01\x00\x00\x00" && string(header[:]) != "\x00asm\x0d\x00\x01\x00") {
+		return errors.New("invalid WASM header")
+	}
+	for {
+		id, err := r.ReadByte()
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if id > 127 {
+			return errors.New("invalid WASM section identifier")
+		}
+		// Section lengths are unsigned 32-bit LEB128, at most five bytes.
+		var size int64
+		for shift := 0; ; shift += 7 {
+			part, err := r.ReadByte()
+			if err != nil || (shift == 28 && part > 15) {
+				return errors.New("invalid WASM section length")
+			}
+			size |= int64(part&127) << shift
+			if part < 128 {
+				break
+			}
+		}
+		if _, err := io.CopyN(io.Discard, r, size); err != nil {
+			return fmt.Errorf("truncated WASM section %d: %w", id, err)
+		}
+	}
 }
 
 func checkPNG(root *os.Root, name string, limit int64, icon bool) error {

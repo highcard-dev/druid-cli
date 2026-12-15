@@ -195,11 +195,14 @@ func TestLocalValidationRejectsInvalidBundle(t *testing.T) {
 	manifest := filepath.Join(dir, "scroll.yaml")
 	for _, test := range []struct{ wasm, extra, reason string }{
 		{"not wasm", "", "WASM header"},
+		{"\x00asm\x01\x00\x00\x00\x01\x03\x00", "", "truncated WASM section"},
+		{"\x00asm\x0d\x00\x01\x00\x01\x80\x80\x80\x80\x10", "", "invalid WASM section length"},
+		{"\x00asm\x01\x00\x00\x00", "  assets: [child.wasm]", "child.wasm: invalid WASM header"},
 		{"\x00asm\x01\x00\x00\x00", "  assets: [missing.txt]", "missing.txt"},
 		{"\x00asm\x01\x00\x00\x00", "  assets: ['bad?.txt']", "invalid or duplicate"},
 		{"\x00asm\x01\x00\x00\x00", "  appearance: {icon: bad.png}", "must be a PNG"},
 	} {
-		for name, data := range map[string]string{manifest: "ui:\n  wasm: app.wasm\n" + test.extra + "\n", filepath.Join(dir, "app.wasm"): test.wasm, filepath.Join(dir, "bad.png"): "invalid"} {
+		for name, data := range map[string]string{manifest: "ui:\n  wasm: app.wasm\n" + test.extra + "\n", filepath.Join(dir, "app.wasm"): test.wasm, filepath.Join(dir, "child.wasm"): "bad wasm", filepath.Join(dir, "bad.png"): "invalid"} {
 			if err := os.WriteFile(name, []byte(data), 0600); err != nil {
 				t.Fatal(err)
 			}
