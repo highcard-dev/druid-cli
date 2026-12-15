@@ -19,6 +19,9 @@ func resourceScope(name, description string) *cobra.Command {
 	return &cobra.Command{
 		Use: name, Short: description, Args: cobra.NoArgs,
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
+			if resourceID(cmd) == "list" {
+				return fmt.Errorf("use druid %ss list", name)
+			}
 			if resourceID(cmd) == "" && cmd.Name() != name {
 				return fmt.Errorf("%s ID is required", name)
 			}

@@ -10,7 +10,7 @@ import (
 var configFile string
 
 var RootCmd = &cobra.Command{
-	Use:   "druid",
+	Use: "druid", SilenceUsage: true,
 	Short: "Client for Druid APIs and Scroll registries",
 	Run: func(cmd *cobra.Command, args []string) {
 		cmd.Usage()

@@ -141,3 +141,27 @@ func TestScopedCollectionsAndResourceRoutes(t *testing.T) {
 		}
 	}
 }
+
+func TestOperatorFollowsSelectedPlatform(t *testing.T) {
+	t.Setenv("DRUID_OPERATOR_URL", "")
+	t.Setenv("DRUID_PLATFORM_URL", "https://api-selfhosted.druid.gg")
+	if defaultOperator(platformURL()) != "https://deployments.druid.gg" {
+		t.Fatal("missing hosted operator")
+	}
+	if _, err := runScopedCommand(t, "deployment", "game", "health", "--platform-url", "https://custom.invalid"); err == nil || !strings.Contains(err.Error(), "--operator-url") {
+		t.Fatalf("expected operator setup instructions, got %v", err)
+	}
+	t.Setenv("DRUID_OPERATOR_URL", "https://operator.invalid")
+	if defaultOperator("https://custom.invalid") != "https://operator.invalid" {
+		t.Fatal("operator override lost")
+	}
+}
+
+func TestNoDiscoveryCommands(t *testing.T) {
+	for _, path := range [][]string{{"deployments", "plans"}, {"deployments", "repositories"}, {"deployment", "apps"}, {"deployment", "endpoints"}} {
+		cmd, _, _ := RootCmd.Find(path)
+		if cmd != nil && cmd.Name() == path[1] {
+			t.Fatalf("unexpected command %v", path)
+		}
+	}
+}

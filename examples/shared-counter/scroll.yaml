@@ -8,7 +8,7 @@ ports:
     protocol: http
     port: 8080
     # This demo accepts anonymous visitors on every route.
-    access: public
+    publicRoutes: [{path: {type: PathPrefix, value: /}}]
 volumes:
   game:
     size: 1Gi

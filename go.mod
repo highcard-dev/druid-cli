@@ -57,7 +57,7 @@ require (
 	al.essio.dev/pkg/shellescape v1.5.1 // indirect
 	github.com/danieljoos/wincred v1.2.2 // indirect
 	github.com/godbus/dbus/v5 v5.1.0 // indirect
-	github.com/highcard-dev/scroll v0.0.2
+	github.com/highcard-dev/scroll v0.0.3
 	github.com/rogpeppe/go-internal v1.13.1 // indirect
 	github.com/zalando/go-keyring v0.2.6
 	gopkg.in/check.v1 v1.0.0-20201130134442-10cb98267c6c // indirect
