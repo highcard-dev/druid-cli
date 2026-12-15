@@ -43,13 +43,14 @@ func TestOperatorCommandsUsePublicDeploymentRoutes(t *testing.T) {
 	execute := func(args ...string) (string, error) {
 		var stdout bytes.Buffer
 		root := &cobra.Command{Use: "druid", SilenceUsage: true}
+		configureOutput(root)
 		registerOperatorCommands(root)
 		root.SetOut(&stdout)
 		root.SetErr(&stdout)
 		err := executeScoped(t.Context(), root, append([]string{"--operator-url", operator.URL + "/operator"}, args...))
 		return stdout.String(), err
 	}
-	if out, err := execute("deployment", "game", "release"); err != nil || out != "{\n  \"digest\": \"sha256:fixture\"\n}\n" {
+	if out, err := execute("--output", "json", "deployment", "game", "release"); err != nil || out != "{\n  \"digest\": \"sha256:fixture\"\n}\n" {
 		t.Fatalf("release output %q, %v", out, err)
 	}
 	if _, err := execute("deployment", "game", "run", "backup-assets", "--wait"); err != nil {
@@ -95,15 +96,12 @@ func TestConsoleLogsUseScopedTokenForWebSocket(t *testing.T) {
 	}))
 	defer operator.Close()
 
-	client, err := newOperatorClient(operator.URL, "game")
+	output, err := runScopedCommand(t, "deployment", "game", "console", "logs", "serve.0",
+		"--operator-url", operator.URL, "--output=json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var output bytes.Buffer
-	if err := streamConsole(t.Context(), &output, client, operator.URL, "game", "serve.0"); err != nil {
-		t.Fatal(err)
-	}
-	if output.String() != "ready\n" {
-		t.Fatalf("unexpected console output %q", output.String())
+	if output != "ready\n" {
+		t.Fatalf("unexpected console output %q", output)
 	}
 }

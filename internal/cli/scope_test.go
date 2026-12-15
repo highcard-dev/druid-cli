@@ -17,6 +17,7 @@ func runScopedCommand(t *testing.T, args ...string) (string, error) {
 	t.Helper()
 	root := &cobra.Command{Use: "druid", SilenceUsage: true}
 	root.PersistentFlags().String("config", "", "fixture config")
+	configureOutput(root)
 	registerOperatorCommands(root)
 	registerPublicUICommands(root)
 	configureScopeHelp(root)
@@ -48,6 +49,19 @@ func TestScopedHelpAndCompletion(t *testing.T) {
 		{"platform", "summon", "ref"}, {"deployment-ui", "publish", "game", "app"}, {"publish", "example"}} {
 		if _, err := runScopedCommand(t, args...); err == nil {
 			t.Fatalf("unexpected success for %v", args)
+		}
+	}
+}
+
+func TestScopedOutputFlagValidation(t *testing.T) {
+	for _, args := range [][]string{
+		{"deployments", "list", "--output", "yaml"},
+		{"--output", "yaml", "deployment", "game", "ports"},
+		{"app", "example", "show", "--output=yaml"},
+		{"deployments", "list", "--output="},
+	} {
+		if _, err := runScopedCommand(t, args...); err == nil || !strings.Contains(err.Error(), "unknown output format") {
+			t.Fatalf("%v: %v", args, err)
 		}
 	}
 }
@@ -120,21 +134,22 @@ func TestScopedCollectionsAndResourceRoutes(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"deployments", "list", "--platform-url", server.URL}, "[]\n"},
-		{[]string{"apps", "explore", "--api-url", server.URL + "/core"}, "[]\n"},
-		{[]string{"apps", "list", "--api-url", server.URL + "/core"}, "{}\n"},
-		{[]string{"apps", "create", "--api-url", server.URL + "/core"}, "{}\n"},
-		{[]string{"app", "example", "show", "--api-url", server.URL + "/core"}, "{}\n"},
-		{[]string{"app", "example", "visibility", "public", "--api-url", server.URL + "/core"}, "{}\n"},
+		{[]string{"--output", "json", "deployments", "list", "--platform-url", server.URL}, "[]\n"},
+		{[]string{"apps", "explore", "--output=json", "--api-url", server.URL + "/core"}, "[]\n"},
+		{[]string{"apps", "list", "--output=json", "--api-url", server.URL + "/core"}, "{}\n"},
+		{[]string{"apps", "create", "--output=json", "--api-url", server.URL + "/core"}, "{}\n"},
+		{[]string{"app", "example", "show", "--output=json", "--api-url", server.URL + "/core"}, "{}\n"},
+		{[]string{"app", "example", "visibility", "public", "--output=json", "--api-url", server.URL + "/core"}, "{}\n"},
 		{[]string{"deployments", "summon", "ref", "--plan", "standard", "--platform-url", server.URL}, "game\n"},
-		{[]string{"deployment", "game", "delete", "--purge", "--platform-url", server.URL}, ""},
-		{[]string{"deployment", "game", "console", "list", "--operator-url", server.URL}, "{}\n"},
-		{[]string{"deployment", "game", "health", "--operator-url", server.URL}, "{}\n"},
-		{[]string{"deployment", "game", "inspect", "--operator-url", server.URL}, "{}\n"},
-		{[]string{"deployment", "game", "ports", "--operator-url", server.URL}, "{}\n"},
-		{[]string{"deployment", "game", "queue", "--operator-url", server.URL}, "{}\n"},
+		{[]string{"deployments", "summon", "ref", "--plan", "standard", "--platform-url", server.URL, "--output=json"}, "{\n  \"id\": \"game\"\n}\n"},
+		{[]string{"deployment", "game", "delete", "--purge", "--platform-url", server.URL, "--output=json"}, "{\n  \"id\": \"game\",\n  \"purge\": true\n}\n"},
+		{[]string{"deployment", "game", "console", "list", "--output=json", "--operator-url", server.URL}, "{}\n"},
+		{[]string{"deployment", "game", "health", "--output=json", "--operator-url", server.URL}, "{}\n"},
+		{[]string{"deployment", "game", "inspect", "--output=json", "--operator-url", server.URL}, "{}\n"},
+		{[]string{"deployment", "game", "ports", "--output=json", "--operator-url", server.URL}, "{}\n"},
+		{[]string{"deployment", "game", "queue", "--output=json", "--operator-url", server.URL}, "{}\n"},
 		{[]string{"deployment", "game", "backup", target + ":snapshot", "--backup-api-url", server.URL + "/operator"}, backup + "\n"},
-		{[]string{"deployment", "game", "ui", "publish", "example", "--build", "--operator-url", server.URL}, "{}\n"},
+		{[]string{"deployment", "game", "ui", "publish", "example", "--output=json", "--build", "--operator-url", server.URL}, "{}\n"},
 	} {
 		if out, err := runScopedCommand(t, tc.args...); err != nil || out != tc.want {
 			t.Fatalf("%v: %q, %v", tc.args, out, err)

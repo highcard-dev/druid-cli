@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -29,7 +28,7 @@ func registerOperatorCommands(root *cobra.Command) {
 	deployment := resourceScope("deployment", "Manage a specific deployment")
 	deployment.AddCommand(newUpdateCommand(&address))
 
-	get := func(use, description string, request operatorGET) *cobra.Command {
+	get := func(use, description, title string, request operatorGET) *cobra.Command {
 		return &cobra.Command{
 			Use:   use,
 			Short: description,
@@ -40,16 +39,16 @@ func registerOperatorCommands(root *cobra.Command) {
 					return err
 				}
 				response, err := request(client, cmd.Context(), resourceID(cmd))
-				return writeAPIJSON(cmd.OutOrStdout(), response, err)
+				return writeAPIResult(cmd, responseView{title: title}, response, err)
 			},
 		}
 	}
 	deployment.AddCommand(
-		get("health", "Show deployment runtime health", (*operatorapi.Client).GetHealth),
-		get("inspect", "Show the deployment's parsed Scroll", (*operatorapi.Client).GetScroll),
-		get("release", "Show the deployment's installed Scroll revision", (*operatorapi.Client).GetRelease),
-		get("queue", "Show the deployment's command queue", (*operatorapi.Client).GetQueue),
-		get("ports", "Show the deployment's runtime ports", (*operatorapi.Client).GetPorts),
+		get("health", "Show deployment runtime health", "Runtime health", (*operatorapi.Client).GetHealth),
+		get("inspect", "Show the deployment's parsed Scroll", "Scroll details", (*operatorapi.Client).GetScroll),
+		get("release", "Show the deployment's installed Scroll revision", "Installed revision", (*operatorapi.Client).GetRelease),
+		get("queue", "Show the deployment's command queue", "Command queue", (*operatorapi.Client).GetQueue),
+		get("ports", "Show the deployment's runtime ports", "Runtime ports", (*operatorapi.Client).GetPorts),
 	)
 
 	var wait bool
@@ -70,7 +69,14 @@ func registerOperatorCommands(root *cobra.Command) {
 				return err
 			}
 			defer response.Body.Close()
-			return checkAPIResponse(response)
+			if err := checkAPIResponse(response); err != nil {
+				return err
+			}
+			title := "Command accepted"
+			if wait {
+				title = "Command completed"
+			}
+			return successResult(cmd, title, map[string]any{"command": args[0], "deploymentId": resourceID(cmd)})
 		},
 	}
 	run.Flags().BoolVar(&wait, "wait", false, "Wait for the command to finish")
@@ -89,7 +95,7 @@ func registerOperatorCommands(root *cobra.Command) {
 			return streamConsole(cmd.Context(), cmd.OutOrStdout(), client, address, resourceID(cmd), args[0])
 		},
 	}
-	console.AddCommand(get("list", "List deployment consoles", (*operatorapi.Client).GetConsoles), logs)
+	console.AddCommand(get("list", "List deployment consoles", "Consoles", (*operatorapi.Client).GetConsoles), logs)
 	deployment.AddCommand(console)
 
 	var build bool
@@ -100,7 +106,7 @@ func registerOperatorCommands(root *cobra.Command) {
 			return err
 		}
 		response, err := client.PublishDeploymentApp(cmd.Context(), resourceID(cmd), args[0], operatorapi.PublishDeploymentAppJSONRequestBody{WithBuild: &build})
-		return writeAPIJSON(cmd.OutOrStdout(), response, err)
+		return writeAPIResult(cmd, responseView{title: "Published UI bundle"}, response, err)
 	}}
 	publish.Flags().BoolVar(&build, "build", false, "Run the Scroll UI build command first")
 	deploymentUI.AddCommand(publish)
@@ -206,7 +212,7 @@ func checkAPIResponse(response *http.Response) error {
 	return nil
 }
 
-func writeAPIJSON(out io.Writer, response *http.Response, requestError error) error {
+func writeAPIResult(cmd *cobra.Command, view responseView, response *http.Response, requestError error) error {
 	if requestError != nil {
 		return requestError
 	}
@@ -221,11 +227,5 @@ func writeAPIJSON(out io.Writer, response *http.Response, requestError error) er
 	if len(body) > apiResponseLimit {
 		return errors.New("API response exceeds 8 MiB")
 	}
-	var pretty bytes.Buffer
-	if err := json.Indent(&pretty, bytes.TrimSpace(body), "", "  "); err != nil {
-		return fmt.Errorf("invalid JSON from API: %w", err)
-	}
-	pretty.WriteByte('\n')
-	_, err = pretty.WriteTo(out)
-	return err
+	return view.write(cmd, body)
 }

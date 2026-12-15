@@ -10,8 +10,11 @@ import (
 var configFile string
 
 var RootCmd = &cobra.Command{
-	Use:   "druid",
-	Short: "Client for Druid APIs and Scroll registries",
+	Use:           "druid",
+	Short:         "Manage Druid deployments, Scrolls, and Apps",
+	SilenceUsage:  true,
+	SilenceErrors: true,
+	Example:       "  druid deployments list\n  druid deployment my-server health\n  druid apps list --output json",
 	Run: func(cmd *cobra.Command, args []string) {
 		cmd.Usage()
 	},
@@ -21,6 +24,7 @@ func init() {
 	cobra.OnInitialize(initConfig)
 
 	RootCmd.PersistentFlags().StringVar(&configFile, "config", "", "Path to config file (default: ~/.druid.yaml)")
+	configureOutput(RootCmd)
 	registerOperatorCommands(RootCmd)
 	registerPublicUICommands(RootCmd)
 	RootCmd.AddCommand(newDeviceLoginCommand())

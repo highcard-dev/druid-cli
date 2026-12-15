@@ -1,9 +1,7 @@
 package cli
 
 import (
-	"github.com/highcard-dev/druid-cli/internal/utils/logger"
 	"github.com/spf13/cobra"
-	"go.uber.org/zap"
 )
 
 var pushCategoryNamePattern string
@@ -20,21 +18,20 @@ var PushCategoryCommand = &cobra.Command{
 			scrollDir = args[2]
 		}
 
-		logger.Log().Info("Pushing "+repo+" category to registry", zap.String("scrollDir", scrollDir))
+		showProgress(cmd, "Pushing category", category)
 
 		ociClient := registryClientFor("push")
 		if pushDisableTarReproducible {
 			ociClient.DisableTarReproducible()
 		}
 
-		_, err := ociClient.PushCategory(scrollDir, repo, category)
+		descriptor, err := ociClient.PushCategory(scrollDir, repo, category)
 
 		if err != nil {
 			return err
 		}
 
-		logger.Log().Info("Pushed " + repo + " category to registry")
-		return nil
+		return successResult(cmd, "Category pushed", map[string]any{"category": category, "digest": descriptor.Digest.String(), "repository": repo})
 	},
 }
 

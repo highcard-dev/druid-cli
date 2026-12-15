@@ -10,8 +10,7 @@ var VersionCmd = &cobra.Command{
 	Short: "Print cli version",
 	Long:  `This command prints the version of the cli.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		cmd.Println("Version:", constants.Version)
-		return nil
+		return successResult(cmd, "Druid CLI", map[string]any{"version": constants.Version})
 	},
 }
 

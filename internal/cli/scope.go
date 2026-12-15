@@ -19,6 +19,9 @@ func resourceScope(name, description string) *cobra.Command {
 	return &cobra.Command{
 		Use: name, Short: description, Args: cobra.NoArgs,
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
+			if err := validateOutput(cmd); err != nil {
+				return err
+			}
 			if resourceID(cmd) == "" && cmd.Name() != name {
 				return fmt.Errorf("%s ID is required", name)
 			}
@@ -43,11 +46,28 @@ func configureScopeHelp(root *cobra.Command) {
 		}
 		return line
 	})
-	root.SetUsageTemplate(strings.ReplaceAll(root.UsageTemplate(), "{{.UseLine}}", "{{resourceUsage .UseLine}}"))
+	cobra.AddTemplateFunc("usageHeading", func(cmd *cobra.Command, title string) string {
+		return styledOutput(cmd.OutOrStdout()).paint("1;36", title)
+	})
+	template := strings.ReplaceAll(root.UsageTemplate(), "{{.UseLine}}", "{{resourceUsage .UseLine}}")
+	for _, title := range []string{"Usage:", "Examples:", "Available Commands:", "Global Flags:", "Flags:"} {
+		heading := fmt.Sprintf("{{usageHeading . %q}}", title)
+		if title == "Usage:" {
+			template = strings.Replace(template, title, heading, 1)
+		} else {
+			template = strings.ReplaceAll(template, "\n"+title, "\n"+heading)
+		}
+	}
+	root.SetUsageTemplate(template)
 }
 
 func Execute(ctx context.Context, args []string) error {
-	return executeScoped(ctx, RootCmd, args)
+	err := executeScoped(ctx, RootCmd, args)
+	if err != nil {
+		style := styledOutput(RootCmd.ErrOrStderr())
+		fmt.Fprintf(style, "  %s  %s\n", style.paint("1;31", "Error"), terminalText(err.Error()))
+	}
+	return err
 }
 
 // Remove the resource ID before Cobra selects the command. The action and
