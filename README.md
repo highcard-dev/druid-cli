@@ -28,7 +28,8 @@ Choose a new or empty directory. Flags answer wizard questions. Use `--yes`
 for automation. Without a terminal, supply a directory and remaining options
 use their defaults. UI templates need Node.js 24 and Rust with the
 `wasm32-unknown-unknown` target. Use `--no-install` to skip npm install.
-The two Scroll examples download without Node. Review public routes before
+Server projects keep deployable files under `scroll/` and editor settings at the
+project root. Run `druid validate --strict ./scroll` there. Review public routes before
 deploying the shared counter.
 
 For a new project, the wizard selects detected AI clients. Use `--mcp all`,

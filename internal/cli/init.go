@@ -189,7 +189,15 @@ func (o initOptions) materialize(cmd *cobra.Command, clients []mcpconfig.Client,
 	}
 	defer os.RemoveAll(stage)
 	cmd.PrintErrf("Downloading %s…\n", ref.String())
-	digest, err := templates.Download(cmd.Context(), repo, ref.Reference, stage)
+	// Strict Scroll packages exclude editor metadata. Keep it in the parent project.
+	source := stage
+	if !raw && example.Name != "" && !example.Node {
+		source = filepath.Join(stage, "scroll")
+		if err := os.Mkdir(source, 0755); err != nil {
+			return err
+		}
+	}
+	digest, err := templates.Download(cmd.Context(), repo, ref.Reference, source)
 	if err != nil {
 		return err
 	}
@@ -220,7 +228,7 @@ func (o initOptions) materialize(cmd *cobra.Command, clients []mcpconfig.Client,
 		return nil
 	}
 	if !example.Node {
-		cmd.Println("Next: run druid validate --strict . from the project directory.")
+		cmd.Println("Next: run druid validate --strict ./scroll from the project directory.")
 		return nil
 	}
 	if !o.noInstall {
