@@ -102,17 +102,24 @@ func publishScrollUI(ctx context.Context, apiURL, token, appID, scrollPath, bund
 	if err != nil {
 		return "", err
 	}
+	decl := publishapi.DeclareUiBundleInput{WasmPath: &scroll.UI.WASM, Assets: append([]string{}, scroll.UI.Assets...)}
 	var appearance *publishapi.AppAppearanceInput
-	if scroll.UI.Appearance != nil && !isDeploymentPublisher(token) {
-		appearance, err = uploadAppAppearance(ctx, core, appID, root, *scroll.UI.Appearance)
-		if err != nil {
+	if a := scroll.UI.Appearance; a != nil && !isDeploymentPublisher(token) {
+		if err := a.Validate(); err != nil {
 			return "", err
 		}
+		if a.AccentColor != "" {
+			appearance = &publishapi.AppAppearanceInput{AccentColor: &a.AccentColor}
+		}
+		enabled := true
+		if a.Icon != "" {
+			decl.Icon, files[":icon"] = &enabled, a.Icon
+		}
+		if a.Wallpaper != "" {
+			decl.Wallpaper, files[":wallpaper"] = &enabled, a.Wallpaper
+		}
 	}
-	draft, err := core.DeclareAppBundleWithResponse(ctx, appID, publishapi.DeclareUiBundleInput{
-		WasmPath: scroll.UI.WASM,
-		Assets:   append([]string{}, scroll.UI.Assets...),
-	})
+	draft, err := core.DeclareAppBundleWithResponse(ctx, appID, decl)
 	if err != nil {
 		return "", fmt.Errorf("declare UI bundle: %w", err)
 	}
@@ -158,65 +165,8 @@ func isDeploymentPublisher(token string) bool {
 	return json.Unmarshal(payload, &claims) == nil && claims.Actor == "deployment" && claims.Aud == "druid:app-publish"
 }
 
-func uploadAppAppearance(ctx context.Context, core *publishapi.ClientWithResponses, appID string, root *os.Root, appearance spec.UIAppearance) (*publishapi.AppAppearanceInput, error) {
-	if appearance == (spec.UIAppearance{}) {
-		return nil, nil
-	}
-	if err := appearance.Validate(); err != nil {
-		return nil, err
-	}
-	input := &publishapi.AppAppearanceInput{}
-	if appearance.AccentColor != "" {
-		input.AccentColor = &appearance.AccentColor
-	}
-	for _, image := range []struct {
-		kind  publishapi.UploadAppAppearanceImageParamsKind
-		file  string
-		limit int64
-		set   func(publishapi.AppImageUpload)
-	}{
-		{publishapi.Icon, appearance.Icon, 1 << 20, func(result publishapi.AppImageUpload) { input.IconUploadId = &result.UploadId }},
-		{publishapi.Wallpaper, appearance.Wallpaper, 8 << 20, func(result publishapi.AppImageUpload) { input.WallpaperUploadId = &result.UploadId }},
-	} {
-		if image.file == "" {
-			continue
-		}
-		result, err := uploadAppearanceImage(ctx, core, appID, root, image.kind, image.file, image.limit)
-		if err != nil {
-			return nil, fmt.Errorf("upload ui.appearance.%s %q: %w", image.kind, image.file, err)
-		}
-		image.set(result)
-	}
-	return input, nil
-}
-
-func uploadAppearanceImage(ctx context.Context, core *publishapi.ClientWithResponses, appID string, root *os.Root, kind publishapi.UploadAppAppearanceImageParamsKind, path string, limit int64) (publishapi.AppImageUpload, error) {
-	fileName := filepath.FromSlash(path)
-	info, err := root.Stat(fileName)
-	if err != nil {
-		return publishapi.AppImageUpload{}, err
-	}
-	if !info.Mode().IsRegular() || info.Size() == 0 || info.Size() > limit {
-		return publishapi.AppImageUpload{}, fmt.Errorf("expected a regular PNG file up to %d MiB", limit>>20)
-	}
-	file, err := root.Open(fileName)
-	if err != nil {
-		return publishapi.AppImageUpload{}, err
-	}
-	defer file.Close()
-
-	response, err := core.UploadAppAppearanceImageWithBodyWithResponse(ctx, appID, kind, "image/png", io.LimitReader(file, limit+1))
-	if err != nil {
-		return publishapi.AppImageUpload{}, err
-	}
-	if response.JSON201 == nil {
-		return publishapi.AppImageUpload{}, fmt.Errorf("Core returned %s", response.Status())
-	}
-	return *response.JSON201, nil
-}
-
-func checkBundleFiles(root *os.Root, paths []string) (map[string]struct{}, error) {
-	files := make(map[string]struct{}, len(paths))
+func checkBundleFiles(root *os.Root, paths []string) (map[string]string, error) {
+	files := make(map[string]string, len(paths))
 	for _, name := range paths {
 		_, duplicate := files[name]
 		if !fs.ValidPath(name) || name == "." || strings.ContainsRune(name, '\\') || duplicate {
@@ -229,20 +179,22 @@ func checkBundleFiles(root *os.Root, paths []string) (map[string]struct{}, error
 		if !info.Mode().IsRegular() {
 			return nil, fmt.Errorf("declared bundle path %q is not a regular file", name)
 		}
-		files[name] = struct{}{}
+		files[name] = name
 	}
 
 	return files, nil
 }
 
-func uploadBundle(ctx context.Context, client *http.Client, root *os.Root, files map[string]struct{}, uploads []publishapi.UiBundleUpload) error {
+func uploadBundle(ctx context.Context, client *http.Client, root *os.Root, files map[string]string, uploads []publishapi.UiBundleUpload) error {
 	if len(uploads) != len(files) {
 		return errors.New("upload paths differ from the declared bundle")
 	}
-	for _, upload := range uploads {
-		if _, ok := files[upload.Path]; !ok {
+	for i, upload := range uploads {
+		local, ok := files[upload.Path]
+		if !ok {
 			return errors.New("upload paths differ from the declared bundle")
 		}
+		uploads[i].Path = local
 		delete(files, upload.Path)
 		if err := validateHTTPURL(upload.PutUrl); err != nil {
 			return fmt.Errorf("invalid upload URL for %q", upload.Path)

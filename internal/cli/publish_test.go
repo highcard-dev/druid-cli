@@ -18,7 +18,6 @@ import (
 func TestPublishUsesLocalScrollAndUploadsBeforeFinalize(t *testing.T) {
 	const version = "a1111111-1111-4111-8111-111111111111"
 	const wasm = "public/game.wasm"
-	const imageID = "a0000000-0000-4000-8000-000000000001"
 	const appearance = "  appearance:\n    accentColor: \"#123456\"\n    icon: public/icon.png\n    wallpaper: public/wall.png\n"
 	const asset = "public/assets/game icon.png"
 	for _, test := range []struct {
@@ -38,14 +37,14 @@ func TestPublishUsesLocalScrollAndUploadsBeforeFinalize(t *testing.T) {
 		{name: "mismatched upload paths", asset: "unexpected.png", want: []string{"declare"}, wantError: "differ"},
 		{name: "storage failure", asset: asset, putStatus: 503, want: []string{"declare", "game.wasm"}, wantError: "503"},
 		{name: "owner appearance", asset: asset, volume: true, putStatus: 200, appearance: appearance, imageStatus: 201,
-			want:           []string{"icon", "wallpaper", "declare", "game.wasm", "game icon.png", "finalize"},
-			wantAppearance: map[string]string{"accentColor": "#123456", "iconUploadId": imageID, "wallpaperUploadId": imageID}},
+			want:           []string{"declare", "game.wasm", "game icon.png", "icon", "wallpaper", "finalize"},
+			wantAppearance: map[string]string{"accentColor": "#123456"}},
 		{name: "color preserves existing images", asset: asset, putStatus: 200, appearance: "  appearance:\n    accentColor: '#123456'\n",
 			want: []string{"declare", "game.wasm", "game icon.png", "finalize"}, wantAppearance: map[string]string{"accentColor": "#123456"}},
 		{name: "deployment skips appearance", asset: asset, putStatus: 200, appearance: appearance, deployment: true,
 			want: []string{"declare", "game.wasm", "game icon.png", "finalize"}},
-		{name: "appearance upload fails", asset: asset, appearance: appearance, imageStatus: 400,
-			want: []string{"icon"}, wantError: "ui.appearance.icon"},
+		{name: "appearance upload fails", asset: asset, appearance: appearance, putStatus: 200, imageStatus: 400,
+			want: []string{"declare", "game.wasm", "game icon.png", "icon"}, wantError: "400"},
 		{name: "appearance paths stay inside the Scroll", asset: asset, appearance: "  appearance:\n    icon: ../outside.png\n",
 			wantError: "relative PNG path"},
 	} {
@@ -81,50 +80,45 @@ func TestPublishUsesLocalScrollAndUploadsBeforeFinalize(t *testing.T) {
 			var calls []string
 			gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
-				case "/core/v1/apps/game/appearance/icon", "/core/v1/apps/game/appearance/wallpaper":
-					kind := filepath.Base(r.URL.Path)
-					calls = append(calls, kind)
-					body, err := io.ReadAll(r.Body)
-					if r.Method != http.MethodPost || r.Header.Get("Authorization") != "Bearer "+token ||
-						r.Header.Get("Content-Type") != "image/png" || err != nil || string(body) != kind {
-						t.Errorf("invalid appearance upload for %s", kind)
-					}
-					w.Header().Set("Content-Type", "application/json")
-					w.WriteHeader(test.imageStatus)
-					_ = json.NewEncoder(w).Encode(map[string]string{"uploadId": imageID})
 				case "/core/v1/apps/game/bundles":
 					calls = append(calls, "declare")
 					if r.Method != http.MethodPost || r.Header.Get("Authorization") != "Bearer "+token {
 						t.Error("invalid declaration request")
 					}
 					var request publishapi.DeclareUiBundleInput
-					if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request.WasmPath != wasm || !reflect.DeepEqual(request.Assets, []string{asset}) {
+					if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request.WasmPath == nil || *request.WasmPath != wasm || !reflect.DeepEqual(request.Assets, []string{asset}) {
 						t.Errorf("got declaration %+v, %v", request, err)
 					}
 					w.Header().Set("Content-Type", "application/json")
 					w.WriteHeader(http.StatusCreated)
 					storage := "http://" + r.Host + "/upload/"
-					_ = json.NewEncoder(w).Encode(map[string]any{
-						"bundleVersion": version,
-						"uploads": []publishapi.UiBundleUpload{
-							{Path: wasm, PutUrl: storage + "game.wasm?signature=1"},
-							{Path: test.asset, PutUrl: storage + "game%20icon.png?signature=2"},
-						},
-					})
-				case "/upload/game.wasm", "/upload/game icon.png":
+					uploads := []publishapi.UiBundleUpload{
+						{Path: wasm, PutUrl: storage + "game.wasm?signature=1"},
+						{Path: test.asset, PutUrl: storage + "game%20icon.png?signature=2"},
+					}
+					if request.Icon != nil && *request.Icon && request.Wallpaper != nil && *request.Wallpaper {
+						for _, kind := range []string{"icon", "wallpaper"} {
+							uploads = append(uploads, publishapi.UiBundleUpload{Path: ":" + kind, PutUrl: storage + kind + "?signature=3"})
+						}
+					}
+					_ = json.NewEncoder(w).Encode(map[string]any{"bundleVersion": version, "uploads": uploads})
+				case "/upload/game.wasm", "/upload/game icon.png", "/upload/icon", "/upload/wallpaper":
 					calls = append(calls, filepath.Base(r.URL.Path))
 					if r.Method != http.MethodPut || r.Header.Get("Authorization") != "" || r.URL.Query().Get("signature") == "" {
 						t.Error("invalid direct upload request")
 					}
 					body, err := io.ReadAll(r.Body)
 					wantType, wantBody := "application/wasm", "wasm bytes"
-					if strings.HasSuffix(r.URL.Path, ".png") {
+					status := test.putStatus
+					if r.URL.Path == "/upload/icon" || r.URL.Path == "/upload/wallpaper" {
+						wantType, wantBody, status = "image/png", filepath.Base(r.URL.Path), test.imageStatus
+					} else if strings.HasSuffix(r.URL.Path, ".png") {
 						wantType, wantBody = "image/png", "asset bytes"
 					}
 					if err != nil || string(body) != wantBody || r.Header.Get("Content-Type") != wantType {
 						t.Errorf("got body %q and type %q, %v", body, r.Header.Get("Content-Type"), err)
 					}
-					w.WriteHeader(test.putStatus)
+					w.WriteHeader(status)
 				case "/core/v1/apps/game/bundles/" + version + "/publish":
 					calls = append(calls, "finalize")
 					if r.Method != http.MethodPut || r.Header.Get("Authorization") != "Bearer "+token {
