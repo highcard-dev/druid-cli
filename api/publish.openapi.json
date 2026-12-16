@@ -222,65 +222,6 @@
         ]
       }
     },
-    "/v1/apps/{id}/appearance/{kind}": {
-      "post": {
-        "operationId": "uploadAppAppearanceImage",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "kind",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "icon",
-                "wallpaper"
-              ]
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "image/png": {
-              "schema": {
-                "type": "string",
-                "format": "binary"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AppImageUpload"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "",
-        "tags": [
-          "core"
-        ]
-      }
-    },
     "/v1/apps/{id}/bundles": {
       "post": {
         "operationId": "declareAppBundle",
@@ -492,41 +433,30 @@
             "pattern": "^#[0-9a-fA-F]{6}$",
             "x-omitempty": true
           },
-          "iconUploadId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true,
-            "x-omitempty": true
+          "removeIcon": {
+            "type": "boolean"
           },
-          "wallpaperUploadId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true,
-            "x-omitempty": true
+          "removeWallpaper": {
+            "type": "boolean"
           },
           "public": {
             "type": "boolean"
           }
         }
       },
-      "AppImageUpload": {
-        "type": "object",
-        "properties": {
-          "uploadId": {
-            "type": "string",
-            "format": "uuid"
-          }
-        },
-        "required": [
-          "uploadId"
-        ]
-      },
       "DeclareUiBundleInput": {
         "type": "object",
         "properties": {
           "wasmPath": {
-            "type": "string",
-            "description": "Relative path to the WASM entry point"
+            "type": "string"
+          },
+          "icon": {
+            "type": "boolean",
+            "description": "Upload a PNG at :icon"
+          },
+          "wallpaper": {
+            "type": "boolean",
+            "description": "Upload a PNG at :wallpaper"
           },
           "assets": {
             "maxItems": 63,
@@ -538,7 +468,6 @@
           }
         },
         "required": [
-          "wasmPath",
           "assets"
         ]
       },
@@ -590,17 +519,11 @@
             "pattern": "^#[0-9a-fA-F]{6}$",
             "x-omitempty": true
           },
-          "iconUploadId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true,
-            "x-omitempty": true
+          "removeIcon": {
+            "type": "boolean"
           },
-          "wallpaperUploadId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true,
-            "x-omitempty": true
+          "removeWallpaper": {
+            "type": "boolean"
           }
         }
       }

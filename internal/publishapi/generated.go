@@ -21,22 +21,11 @@ const (
 	BearerScopes = "bearer.Scopes"
 )
 
-// Defines values for UploadAppAppearanceImageParamsKind.
-const (
-	Icon      UploadAppAppearanceImageParamsKind = "icon"
-	Wallpaper UploadAppAppearanceImageParamsKind = "wallpaper"
-)
-
 // AppAppearanceInput defines model for AppAppearanceInput.
 type AppAppearanceInput struct {
-	AccentColor       *string             `json:"accentColor,omitempty"`
-	IconUploadId      *openapi_types.UUID `json:"iconUploadId,omitempty"`
-	WallpaperUploadId *openapi_types.UUID `json:"wallpaperUploadId,omitempty"`
-}
-
-// AppImageUpload defines model for AppImageUpload.
-type AppImageUpload struct {
-	UploadId openapi_types.UUID `json:"uploadId"`
+	AccentColor     *string `json:"accentColor,omitempty"`
+	RemoveIcon      *bool   `json:"removeIcon,omitempty"`
+	RemoveWallpaper *bool   `json:"removeWallpaper,omitempty"`
 }
 
 // AppView defines model for AppView.
@@ -70,8 +59,12 @@ type DeclareUiBundleInput struct {
 	// Assets Relative paths to additional bundle files
 	Assets []string `json:"assets"`
 
-	// WasmPath Relative path to the WASM entry point
-	WasmPath string `json:"wasmPath"`
+	// Icon Upload a PNG at :icon
+	Icon *bool `json:"icon,omitempty"`
+
+	// Wallpaper Upload a PNG at :wallpaper
+	Wallpaper *bool   `json:"wallpaper,omitempty"`
+	WasmPath  *string `json:"wasmPath,omitempty"`
 }
 
 // DeclaredUiBundle defines model for DeclaredUiBundle.
@@ -85,10 +78,10 @@ type DeclaredUiBundle struct {
 
 // EditAppInput defines model for EditAppInput.
 type EditAppInput struct {
-	AccentColor       *string             `json:"accentColor,omitempty"`
-	IconUploadId      *openapi_types.UUID `json:"iconUploadId,omitempty"`
-	Public            *bool               `json:"public,omitempty"`
-	WallpaperUploadId *openapi_types.UUID `json:"wallpaperUploadId,omitempty"`
+	AccentColor     *string `json:"accentColor,omitempty"`
+	Public          *bool   `json:"public,omitempty"`
+	RemoveIcon      *bool   `json:"removeIcon,omitempty"`
+	RemoveWallpaper *bool   `json:"removeWallpaper,omitempty"`
 }
 
 // UiBundleUpload defines model for UiBundleUpload.
@@ -96,9 +89,6 @@ type UiBundleUpload struct {
 	Path   string `json:"path"`
 	PutUrl string `json:"putUrl"`
 }
-
-// UploadAppAppearanceImageParamsKind defines parameters for UploadAppAppearanceImage.
-type UploadAppAppearanceImageParamsKind string
 
 // CreateAppJSONRequestBody defines body for CreateApp for application/json ContentType.
 type CreateAppJSONRequestBody = CreateAppInput
@@ -210,9 +200,6 @@ type ClientInterface interface {
 
 	UpdateAppVisibility(ctx context.Context, id string, body UpdateAppVisibilityJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// UploadAppAppearanceImageWithBody request with any body
-	UploadAppAppearanceImageWithBody(ctx context.Context, id string, kind UploadAppAppearanceImageParamsKind, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
 	// DeclareAppBundleWithBody request with any body
 	DeclareAppBundleWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -322,18 +309,6 @@ func (c *Client) UpdateAppVisibilityWithBody(ctx context.Context, id string, con
 
 func (c *Client) UpdateAppVisibility(ctx context.Context, id string, body UpdateAppVisibilityJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewUpdateAppVisibilityRequest(c.Server, id, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) UploadAppAppearanceImageWithBody(ctx context.Context, id string, kind UploadAppAppearanceImageParamsKind, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewUploadAppAppearanceImageRequestWithBody(c.Server, id, kind, contentType, body)
 	if err != nil {
 		return nil, err
 	}
@@ -635,49 +610,6 @@ func NewUpdateAppVisibilityRequestWithBody(server string, id string, contentType
 	return req, nil
 }
 
-// NewUploadAppAppearanceImageRequestWithBody generates requests for UploadAppAppearanceImage with any type of body
-func NewUploadAppAppearanceImageRequestWithBody(server string, id string, kind UploadAppAppearanceImageParamsKind, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "id", runtime.ParamLocationPath, id)
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "kind", runtime.ParamLocationPath, kind)
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/v1/apps/%s/appearance/%s", pathParam0, pathParam1)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("POST", queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
 // NewDeclareAppBundleRequest calls the generic DeclareAppBundle builder with application/json body
 func NewDeclareAppBundleRequest(server string, id string, body DeclareAppBundleJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -847,9 +779,6 @@ type ClientWithResponsesInterface interface {
 
 	UpdateAppVisibilityWithResponse(ctx context.Context, id string, body UpdateAppVisibilityJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateAppVisibilityResponse, error)
 
-	// UploadAppAppearanceImageWithBodyWithResponse request with any body
-	UploadAppAppearanceImageWithBodyWithResponse(ctx context.Context, id string, kind UploadAppAppearanceImageParamsKind, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UploadAppAppearanceImageResponse, error)
-
 	// DeclareAppBundleWithBodyWithResponse request with any body
 	DeclareAppBundleWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DeclareAppBundleResponse, error)
 
@@ -1013,28 +942,6 @@ func (r UpdateAppVisibilityResponse) StatusCode() int {
 	return 0
 }
 
-type UploadAppAppearanceImageResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON201      *AppImageUpload
-}
-
-// Status returns HTTPResponse.Status
-func (r UploadAppAppearanceImageResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r UploadAppAppearanceImageResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
 type DeclareAppBundleResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -1156,15 +1063,6 @@ func (c *ClientWithResponses) UpdateAppVisibilityWithResponse(ctx context.Contex
 		return nil, err
 	}
 	return ParseUpdateAppVisibilityResponse(rsp)
-}
-
-// UploadAppAppearanceImageWithBodyWithResponse request with arbitrary body returning *UploadAppAppearanceImageResponse
-func (c *ClientWithResponses) UploadAppAppearanceImageWithBodyWithResponse(ctx context.Context, id string, kind UploadAppAppearanceImageParamsKind, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UploadAppAppearanceImageResponse, error) {
-	rsp, err := c.UploadAppAppearanceImageWithBody(ctx, id, kind, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseUploadAppAppearanceImageResponse(rsp)
 }
 
 // DeclareAppBundleWithBodyWithResponse request with arbitrary body returning *DeclareAppBundleResponse
@@ -1357,32 +1255,6 @@ func ParseUpdateAppVisibilityResponse(rsp *http.Response) (*UpdateAppVisibilityR
 			return nil, err
 		}
 		response.JSON200 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseUploadAppAppearanceImageResponse parses an HTTP response from a UploadAppAppearanceImageWithResponse call
-func ParseUploadAppAppearanceImageResponse(rsp *http.Response) (*UploadAppAppearanceImageResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &UploadAppAppearanceImageResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
-		var dest AppImageUpload
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON201 = &dest
 
 	}
 
