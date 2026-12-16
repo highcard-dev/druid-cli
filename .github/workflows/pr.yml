@@ -14,3 +14,13 @@ jobs:
       - run: make validate-api
       - run: make test
       - run: make build
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Test release packaging without publishing
+        env:
+          VERSION: v0.0.0-test
+        run: |
+          bash scripts/build-release.sh
+          node npm/pack.mjs
+          bash npm/smoke.sh
