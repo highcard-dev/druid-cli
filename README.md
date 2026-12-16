@@ -8,6 +8,46 @@ Download the client from [GitHub Releases](https://github.com/highcard-dev/druid
 or install from source with `go install github.com/highcard-dev/druid-cli/cmd/druid@latest`.
 For a local checkout, `make build` outputs `bin/druid`.
 
+## Start a project
+
+Run `npx --yes @highcard-dev/druid-cli@latest init` for the wizard, or use
+`npm install -g @highcard-dev/druid-cli` to install the native `druid` command.
+The npm launcher selects the release binary for macOS or Linux (x64 and arm64)
+or Windows (x64). Keep optional dependencies enabled.
+
+```sh
+druid init
+druid templates list
+druid init my-app --template starter --yes
+druid init my-game --template game --mcp codex,cursor --mcp-auth oauth --yes
+druid init website --template static-web --no-mcp --yes
+druid templates pull shared-counter ./example
+```
+
+Choose a new or empty directory. Flags answer wizard questions. Use `--yes`
+for automation. Without a terminal, supply a directory and remaining options
+use their defaults. UI templates need Node.js 24 and Rust with the
+`wasm32-unknown-unknown` target. Use `--no-install` to skip npm install.
+The two Scroll examples download without Node. Review public routes before
+deploying the shared counter.
+
+For a new project, the wizard selects detected AI clients. Use `--mcp all`,
+`--mcp auto`, a comma-separated selection, or `--no-mcp`. Setup creates
+project files only and preserves existing connections. New connections default
+to `--mcp-auth anonymous` for public tools. No user account is created. Select
+`--mcp-auth oauth` to request browser sign-in when your client connects.
+Open the generated folder and approve or reload the connection if prompted.
+
+Official examples resolve to `artifacts.druid.gg/druid-team/template-<name>:latest`.
+Append a release version to the short name to pin it. Full OCI references
+support tags or digests. The CLI reports the resolved digest.
+`templates pull` downloads just the sources. For custom OCI references,
+review scripts before installing dependencies manually. The OCI 1.1 manifest
+must have artifact type `application/vnd.druid.template.v1` and one
+`application/vnd.druid.template.source.v1.tar+gzip` layer with regular project
+files at its root. The CLI rejects links and limits archives to 32 MiB
+compressed and under 128 MiB expanded.
+
 ## Work with a running deployment
 
 Set `DRUID_OPERATOR_URL` to the Operator's public runtime API base URL, and run
