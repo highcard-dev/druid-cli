@@ -137,35 +137,18 @@ func Configure(dir string, selected []Client, auth string, out io.Writer) {
 	if auth == "oauth" {
 		url += "?login"
 	}
-	seen := map[string]bool{}
+	// Claude and Copilot share a project file. Check both before shadowing either.
+	globals := map[string][]string{}
+	for _, client := range Clients() {
+		globals[client.Project] = append(globals[client.Project], client.globals...)
+	}
 	for _, c := range selected {
-		if seen[c.Project] {
+		paths, pending := globals[c.Project]
+		if !pending {
 			continue
 		}
-		seen[c.Project] = true
-		// Claude and Copilot share a project file. Check both before shadowing either.
-		var err error
-		for _, other := range Clients() {
-			if other.Project != c.Project {
-				continue
-			}
-			for _, path := range other.globals {
-				var exists bool
-				exists, err = hasDruid(path)
-				if exists {
-					err = fmt.Errorf("preserving Druid access in %s", path)
-				}
-				if err != nil {
-					break
-				}
-			}
-			if err != nil {
-				break
-			}
-		}
-		if err == nil {
-			err = c.create(dir, url)
-		}
+		delete(globals, c.Project)
+		err := c.create(dir, url, paths)
 		if err != nil {
 			fmt.Fprintf(out, "Skipped %s: %v\n", c.Project, err)
 			continue
@@ -174,7 +157,16 @@ func Configure(dir string, selected []Client, auth string, out io.Writer) {
 	}
 }
 
-func (c Client) create(dir, url string) error {
+func (c Client) create(dir, url string, globals []string) error {
+	for _, path := range globals {
+		exists, err := hasDruid(path)
+		if err != nil {
+			return err
+		}
+		if exists {
+			return fmt.Errorf("preserving Druid access in %s", path)
+		}
+	}
 	data, err := c.encode(url)
 	if err != nil {
 		return err

@@ -24,30 +24,21 @@ druid init website --template static-web --no-mcp --yes
 druid templates pull shared-counter ./example
 ```
 
-Choose a new or empty directory. Flags answer wizard questions. Use `--yes`
-for automation. Without a terminal, supply a directory and remaining options
-use their defaults. UI templates need Node.js 24 and Rust with the
-`wasm32-unknown-unknown` target. Use `--no-install` to skip npm install.
-Server projects keep deployable files under `scroll/` and editor settings at the
-project root. Run `druid validate --strict ./scroll` there. Review public routes before
-deploying the shared counter.
+Use an empty or new directory. Pass `--yes` for defaults without prompts.
+UI projects need Node.js 24 and Rust with the `wasm32-unknown-unknown` target.
+Use `--no-install` to skip npm install. Validate server projects with
+`druid validate --strict ./scroll` from the generated directory.
 
-For a new project, the wizard selects detected AI clients. Use `--mcp all`,
-`--mcp auto`, a comma-separated selection, or `--no-mcp`. Setup creates
-project files only and preserves existing connections. New connections default
-to `--mcp-auth anonymous` for public tools. No user account is created. Select
-`--mcp-auth oauth` to request browser sign-in when your client connects.
-Open the generated folder and approve or reload the connection if prompted.
+Detected clients get project-local MCP settings with guest access. Use
+`--mcp-auth oauth` for sign-in or `--no-mcp` to skip. Existing Druid
+connections are preserved. Reopen the project if your agent requires it.
 
-Official examples resolve to `artifacts.druid.gg/druid-team/template-<name>:latest`.
-Append a release version to the short name to pin it. Full OCI references
-support tags or digests. The CLI reports the resolved digest.
-`templates pull` downloads just the sources. For custom OCI references,
-review scripts before installing dependencies manually. The OCI 1.1 manifest
-must have artifact type `application/vnd.druid.template.v1` and one
-`application/vnd.druid.template.source.v1.tar+gzip` layer with regular project
-files at its root. The CLI rejects links and limits archives to 32 MiB
-compressed and under 128 MiB expanded.
+Templates use `artifacts.druid.gg/druid-team/template-<name>:latest`.
+Pin a commit with `<name>:<sha>` or pass a full OCI reference. The CLI
+leaves dependency installation for custom templates to you.
+
+Release CI publishes the platform packages and launcher with `NPM_TOKEN` for
+the `@highcard-dev` scope. Retry the npm job independently of the native release.
 
 ## Work with a running deployment
 
@@ -132,7 +123,7 @@ service with `bash scripts/refresh-publish-openapi.sh "$DRUID_API_URL/api-json"`
 
 Use `druid validate --strict <directory>` before publishing. The CLI and runtime
 use [scroll.Service](https://github.com/highcard-dev/scroll/tree/v0.0.2) to
-resolve the same layer paths. See the [two-browser example](examples/README.md).
+resolve the same layer paths. See the [two-browser example](https://github.com/highcard-dev/scrolls/tree/master/templates/shared-counter).
 
 **Omitting chunks now includes all files under data/&lt;volume&gt;/ in one layer.**
 Review the preview for local or sensitive files. Warnings do not stop a push.

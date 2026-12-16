@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -232,7 +231,10 @@ func (o initOptions) materialize(cmd *cobra.Command, clients []mcpconfig.Client,
 		return nil
 	}
 	if !o.noInstall {
-		if err = installDependencies(cmd.Context(), cmd, dir); err != nil {
+		npm := exec.CommandContext(cmd.Context(), "npm", "install")
+		npm.Dir = dir
+		npm.Stdin, npm.Stdout, npm.Stderr = cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr()
+		if err := npm.Run(); err != nil {
 			return fmt.Errorf("project created, retry npm install inside %s: %w", dir, err)
 		}
 	} else {
@@ -240,13 +242,6 @@ func (o initOptions) materialize(cmd *cobra.Command, clients []mcpconfig.Client,
 	}
 	cmd.Println("Next: in the project directory, run rustup target add wasm32-unknown-unknown, then npm run dev.")
 	return nil
-}
-
-func installDependencies(ctx context.Context, cmd *cobra.Command, dir string) error {
-	npm := exec.CommandContext(ctx, "npm", "install")
-	npm.Dir = dir
-	npm.Stdin, npm.Stdout, npm.Stderr = cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr()
-	return npm.Run()
 }
 
 func renamePackage(dir, name string) error {
