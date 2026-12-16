@@ -42,6 +42,10 @@ jobs:
         run: |
           [[ "$(bin/druid version 2>&1)" == "Version: $VERSION" ]]
           cd bin && sha256sum druid > druid.sha256
+      - name: Build native binaries
+        run: |
+          bash scripts/build-release.sh
+          (cd bin/release && sha256sum druid-* > SHA256SUMS)
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
@@ -74,4 +78,26 @@ jobs:
 
           Download the Linux amd64 binary and verify with \`sha256sum -c druid.sha256\`. The Linux amd64/arm64 publishing image is \`$IMAGE@$DIGEST\`.
           NOTES
-          gh release create "$VERSION" bin/druid bin/druid.sha256 --target "$GITHUB_SHA" --latest="$MAKE_LATEST" --title "$VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release create "$VERSION" bin/druid bin/druid.sha256 bin/release/* --target "$GITHUB_SHA" --latest="$MAKE_LATEST" --title "$VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+
+  npm:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+      - name: Publish native packages and launcher
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_TAG: ${{ inputs.make_latest && 'latest' || 'staged' }}
+        run: |
+          gh release download "$VERSION" -D bin/release -p 'druid-*'
+          node npm/publish.mjs
