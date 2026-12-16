@@ -37,8 +37,8 @@ Templates use `artifacts.druid.gg/druid-team/template-<name>:latest`.
 Pin a commit with `<name>:<sha>` or pass a full OCI reference. The CLI
 leaves dependency installation for custom templates to you.
 
-Release CI publishes the platform packages and launcher with `NPM_TOKEN` for
-the `@highcard-dev` scope. Retry the npm job independently of the native release.
+Each npm package trusts the `build.yml` workflow in `highcard-dev/druid-cli`
+through GitHub Actions OIDC. Retry the npm job independently of the native release.
 
 ## Work with a running deployment
 

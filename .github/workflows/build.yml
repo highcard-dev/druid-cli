@@ -85,6 +85,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write
     env:
       VERSION: ${{ inputs.version }}
     steps:
@@ -92,11 +93,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-          registry-url: https://registry.npmjs.org
       - name: Publish native packages and launcher
         env:
           GH_TOKEN: ${{ github.token }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           NPM_TAG: ${{ inputs.make_latest && 'latest' || 'staged' }}
         run: |
           gh release download "$VERSION" -D bin/release -p 'druid-*'
