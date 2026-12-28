@@ -86,7 +86,19 @@ chunks are packaged from `data/<volume>/`, using the volume declaration in
 ## Publish an App
 
 Set `DRUID_API_URL` to override the default Core URL (`https://api-selfhosted.druid.gg/core`). An App has a stable ID and its own visibility.
-Declare the built files in your local Scroll.
+Prefer an artifact publication. Sign in with `druid login` and choose a private repository owned by your account.
+
+```sh
+druid validate --strict ./scroll
+artifact=$(druid push "$repository:$tag" ./scroll)
+druid publish "$artifact" --app "$app"
+```
+
+The operator runs `ui.buildcommand` from the exact digest, uploads the complete bundle and links its revision. The command prints the operation ID and waits by default. Use `--no-wait` and `druid publish status <id>` for asynchronous builds. Review the project before sharing its source separately.
+
+### Direct upload
+
+Direct publication removes the Scroll association from the active revision and disables remixing. Declare the built files in your local Scroll.
 
 ```yaml
 ui:
