@@ -165,3 +165,37 @@ func TestNoDiscoveryCommands(t *testing.T) {
 		}
 	}
 }
+
+func TestArtifactPublication(t *testing.T) {
+	const id = "a89c4bb9-0422-44d5-a71e-e5e81328a890"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer session" {
+			t.Error("missing session")
+		}
+		switch r.Method + " " + r.URL.Path {
+		case "POST /operator/api/v1/publish":
+			var in map[string]string
+			if json.NewDecoder(r.Body).Decode(&in) != nil || in["appId"] != id || in["artifact"] != "registry.test/user/game:v1" {
+				t.Errorf("request %v", in)
+			}
+			fmt.Fprintf(w, `{"id":%q,"status":"Succeeded"}`, id)
+		case "GET /operator/api/v1/publish/" + id:
+			fmt.Fprintf(w, `{"id":%q,"status":"Failed","error":"build failed"}`, id)
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+	t.Setenv("DRUID_CREDENTIAL_FILE", filepath.Join(t.TempDir(), "login"))
+	if err := saveLoginCredential("session"); err != nil {
+		t.Fatal(err)
+	}
+	for i, args := range [][]string{{"registry.test/user/game:v1", "--app", id}, {"status", id}} {
+		cmd := artifactPublishCommand()
+		cmd.SetArgs(append(args, "--publication-url", server.URL+"/operator"))
+		err := cmd.Execute()
+		if i == 0 && err != nil || i == 1 && (err == nil || !strings.Contains(err.Error(), "build failed")) {
+			t.Fatal(err)
+		}
+	}
+}

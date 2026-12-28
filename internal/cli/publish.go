@@ -35,6 +35,9 @@ func newPublishCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if os.Getenv("DRUID_TOKEN_FILE") == "" {
+				cmd.PrintErrln("Direct publication has no linked Scroll and disables remixing. Prefer druid push followed by druid publish. Share source separately after review.")
+			}
 			wasm, err := publishScrollUI(cmd.Context(), apiURL, token, resourceID(cmd), scrollPath, bundleRoot)
 			if err != nil {
 				return err
