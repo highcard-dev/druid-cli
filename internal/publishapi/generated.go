@@ -54,6 +54,12 @@ type CreateAppInput struct {
 	Public       *bool               `json:"public,omitempty"`
 }
 
+// CreateProviderInput defines model for CreateProviderInput.
+type CreateProviderInput struct {
+	Name        string             `json:"name"`
+	OperationId openapi_types.UUID `json:"operationId"`
+}
+
 // DeclareUiBundleInput defines model for DeclareUiBundleInput.
 type DeclareUiBundleInput struct {
 	// Assets Relative paths to additional bundle files
@@ -92,6 +98,9 @@ type UiBundleUpload struct {
 
 // CreateAppJSONRequestBody defines body for CreateApp for application/json ContentType.
 type CreateAppJSONRequestBody = CreateAppInput
+
+// CreateProviderAppJSONRequestBody defines body for CreateProviderApp for application/json ContentType.
+type CreateProviderAppJSONRequestBody = CreateProviderInput
 
 // UpdateAppVisibilityJSONRequestBody defines body for UpdateAppVisibility for application/json ContentType.
 type UpdateAppVisibilityJSONRequestBody = EditAppInput
@@ -189,6 +198,11 @@ type ClientInterface interface {
 	// ListMyApps request
 	ListMyApps(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// CreateProviderAppWithBody request with any body
+	CreateProviderAppWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	CreateProviderApp(ctx context.Context, body CreateProviderAppJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// DeleteApp request
 	DeleteApp(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -261,6 +275,30 @@ func (c *Client) RetireDeploymentApps(ctx context.Context, id string, reqEditors
 
 func (c *Client) ListMyApps(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListMyAppsRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateProviderAppWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateProviderAppRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateProviderApp(ctx context.Context, body CreateProviderAppJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateProviderAppRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -491,6 +529,46 @@ func NewListMyAppsRequest(server string) (*http.Request, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewCreateProviderAppRequest calls the generic CreateProviderApp builder with application/json body
+func NewCreateProviderAppRequest(server string, body CreateProviderAppJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateProviderAppRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCreateProviderAppRequestWithBody generates requests for CreateProviderApp with any type of body
+func NewCreateProviderAppRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/apps/providers/create")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -768,6 +846,11 @@ type ClientWithResponsesInterface interface {
 	// ListMyAppsWithResponse request
 	ListMyAppsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListMyAppsResponse, error)
 
+	// CreateProviderAppWithBodyWithResponse request with any body
+	CreateProviderAppWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateProviderAppResponse, error)
+
+	CreateProviderAppWithResponse(ctx context.Context, body CreateProviderAppJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateProviderAppResponse, error)
+
 	// DeleteAppWithResponse request
 	DeleteAppWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*DeleteAppResponse, error)
 
@@ -871,6 +954,28 @@ func (r ListMyAppsResponse) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r ListMyAppsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type CreateProviderAppResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *AppView
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateProviderAppResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateProviderAppResponse) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -1030,6 +1135,23 @@ func (c *ClientWithResponses) ListMyAppsWithResponse(ctx context.Context, reqEdi
 	return ParseListMyAppsResponse(rsp)
 }
 
+// CreateProviderAppWithBodyWithResponse request with arbitrary body returning *CreateProviderAppResponse
+func (c *ClientWithResponses) CreateProviderAppWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateProviderAppResponse, error) {
+	rsp, err := c.CreateProviderAppWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateProviderAppResponse(rsp)
+}
+
+func (c *ClientWithResponses) CreateProviderAppWithResponse(ctx context.Context, body CreateProviderAppJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateProviderAppResponse, error) {
+	rsp, err := c.CreateProviderApp(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateProviderAppResponse(rsp)
+}
+
 // DeleteAppWithResponse request returning *DeleteAppResponse
 func (c *ClientWithResponses) DeleteAppWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*DeleteAppResponse, error) {
 	rsp, err := c.DeleteApp(ctx, id, reqEditors...)
@@ -1187,6 +1309,32 @@ func ParseListMyAppsResponse(rsp *http.Response) (*ListMyAppsResponse, error) {
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateProviderAppResponse parses an HTTP response from a CreateProviderAppWithResponse call
+func ParseCreateProviderAppResponse(rsp *http.Response) (*CreateProviderAppResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateProviderAppResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest AppView
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
 
 	}
 

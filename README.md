@@ -160,3 +160,17 @@ binding, path (default `/mcp`) and POST access. A public GET health check
 leaves MCP owner-only. Use `mcpPath: /tools` for a custom path. Internal
 ports have no assigned endpoint. Keep this metadata in scroll.yaml when
 pushing the artifact. Directory publication is a separate dashboard action.
+
+### Provider Apps from a finite job
+
+A dedicated Scroll command with only `app:create` and no target can run
+
+```sh
+druid platform create-provider --name "Dock" --operation "$OPERATION_UUID"
+```
+
+The runtime supplies DRUID_API_URL and DRUID_TOKEN_FILE. Keep the operation
+UUID and name stable across retries. The command prints the owner-held App
+ID. Set it as identity.app_id on a separate finite app:publish command,
+then use `druid app "$DRUID_APP_ID" publish --scroll /job/scroll.yaml --bundle-root /job`.
+Creation cannot publish. Do not mount these credentials in the frontend.
