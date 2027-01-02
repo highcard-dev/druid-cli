@@ -321,6 +321,43 @@
           "core"
         ]
       }
+    },
+    "/v1/apps/providers/create": {
+      "post": {
+        "operationId": "createProviderApp",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProviderInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppView"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": [
+          "core"
+        ]
+      }
     }
   },
   "info": {
@@ -459,7 +496,7 @@
             "description": "Upload a PNG at :wallpaper"
           },
           "assets": {
-            "maxItems": 63,
+            "maxItems": 9999,
             "description": "Relative paths to additional bundle files",
             "type": "array",
             "items": {
@@ -526,6 +563,22 @@
             "type": "boolean"
           }
         }
+      },
+      "CreateProviderInput": {
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "operationId",
+          "name"
+        ]
       }
     }
   }

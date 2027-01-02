@@ -11,6 +11,7 @@ import (
 )
 
 func registerPublicUICommands(root *cobra.Command) {
+	root.AddCommand(newProviderPlatformCommand())
 	var address, name, description, deployment string
 	var visible bool
 	app := resourceScope("app", "Manage a specific Druid App")

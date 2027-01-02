@@ -14,14 +14,15 @@ trap 'rm -f "$spec" "$snapshot"' EXIT
 curl -fsS "$1" -o "$spec"
 jq -e '
   .paths |= with_entries(select(.key | IN(
-    "/v1/apps", "/v1/apps/mine", "/v1/apps/deployments/{id}", "/v1/apps/{id}",
+    "/v1/apps", "/v1/apps/providers/create", "/v1/apps/mine", "/v1/apps/deployments/{id}", "/v1/apps/{id}",
     "/v1/apps/{id}/bundles", "/v1/apps/{id}/bundles/{bundleVersion}/publish"
   )))
   | .components.schemas |= with_entries(select(.key | IN(
-    "DeclareUiBundleInput", "DeclaredUiBundle", "CreateAppInput", "AppAppearanceInput",
+    "DeclareUiBundleInput", "DeclaredUiBundle", "CreateAppInput", "CreateProviderInput", "AppAppearanceInput",
     "EditAppInput", "AppView", "UiBundleUpload"
   )))
   | (.components.schemas[] | .properties[] | select(.nullable == true))["x-omitempty"] = true
+  | select(.paths["/v1/apps/providers/create"].post.operationId == "createProviderApp")
   | select(.paths["/v1/apps/{id}/bundles"].post.operationId == "declareAppBundle")
   | select(.paths["/v1/apps/{id}/bundles/{bundleVersion}/publish"].put.operationId == "publishAppBundle")
   | select(.components.schemas.DeclareUiBundleInput.properties.wasmPath.type == "string")
