@@ -18,6 +18,7 @@ import (
 	"time"
 
 	spec "github.com/highcard-dev/scroll"
+	"golang.org/x/sync/errgroup"
 
 	"github.com/highcard-dev/druid-cli/internal/publishapi"
 	"github.com/spf13/cobra"
@@ -71,8 +72,8 @@ func publishScrollUI(ctx context.Context, apiURL, token, appID, scrollPath, bund
 		return "", errors.New("declare ui.wasm in the Scroll")
 	}
 	paths := append([]string{scroll.UI.WASM}, scroll.UI.Assets...)
-	if len(paths) > 64 {
-		return "", errors.New("a UI bundle can contain up to 64 files")
+	if len(paths) > 10_000 {
+		return "", errors.New("a UI bundle can contain up to 10000 files")
 	}
 	if bundleRoot != "" {
 		rootPath = bundleRoot
@@ -203,13 +204,27 @@ func uploadBundle(ctx context.Context, client *http.Client, root *os.Root, files
 			return fmt.Errorf("invalid upload URL for %q", upload.Path)
 		}
 	}
-	for _, upload := range uploads {
-		if err := putBundleFile(ctx, client, root, upload); err != nil {
-			return err
+	// Preserve sequential, fail-fast publication for small bundles.
+	if len(uploads) <= 8 {
+		for _, upload := range uploads {
+			if err := putBundleFile(ctx, client, root, upload); err != nil {
+				return err
+			}
 		}
+		return nil
 	}
-
-	return nil
+	group, uploadCtx := errgroup.WithContext(ctx)
+	group.SetLimit(8)
+	for _, upload := range uploads {
+		if uploadCtx.Err() != nil {
+			break
+		}
+		group.Go(func() error { return putBundleFile(uploadCtx, client, root, upload) })
+	}
+	if err := group.Wait(); err != nil {
+		return err
+	}
+	return ctx.Err()
 }
 
 func validateHTTPURL(raw string) error {

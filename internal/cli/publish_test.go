@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,7 +11,9 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/highcard-dev/druid-cli/internal/publishapi"
 )
@@ -159,5 +162,45 @@ func TestPublishUsesLocalScrollAndUploadsBeforeFinalize(t *testing.T) {
 				t.Fatalf("got calls %v, want %v", calls, test.want)
 			}
 		})
+	}
+}
+
+func TestLargeBundleUpload(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "asset.bin"), []byte("sample"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	var active, completed atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if active.Add(1) > 8 {
+			t.Error("upload concurrency exceeded")
+		}
+		defer active.Add(-1)
+		data, err := io.ReadAll(r.Body)
+		if err != nil || string(data) != "sample" {
+			t.Error("bad asset upload")
+		}
+		time.Sleep(time.Millisecond)
+		completed.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+	files := map[string]string{}
+	var uploads []publishapi.UiBundleUpload
+	for i := range 267 {
+		name := fmt.Sprintf("asset-%d.bin", i)
+		files[name] = "asset.bin"
+		uploads = append(uploads, publishapi.UiBundleUpload{Path: name, PutUrl: server.URL + "/" + name})
+	}
+	if err := uploadBundle(t.Context(), server.Client(), root, files, uploads); err != nil {
+		t.Fatal(err)
+	}
+	if completed.Load() != 267 {
+		t.Fatalf("uploaded %d files", completed.Load())
 	}
 }

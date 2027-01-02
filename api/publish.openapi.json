@@ -496,7 +496,7 @@
             "description": "Upload a PNG at :wallpaper"
           },
           "assets": {
-            "maxItems": 63,
+            "maxItems": 9999,
             "description": "Relative paths to additional bundle files",
             "type": "array",
             "items": {
